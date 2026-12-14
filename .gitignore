@@ -4,3 +4,6 @@ build/
 *.app
 DerivedData/
 .DS_Store
+build/
+*.xcuserstate
+xcuserdata/

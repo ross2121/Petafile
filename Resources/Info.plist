@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+<key>LSMinimumSystemVersion</key><string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSServices</key><array>
+<dict>
+<key>NSMenuItem</key><dict><key>default</key><string>Sort with Petalfile</string></dict>
+<key>NSMessage</key><string>sortFiles</string>
+<key>NSPortName</key><string>Petalfile</string>
+<key>NSSendFileTypes</key><array><string>public.item</string></array>
+</dict>
+<dict>
+<key>NSMenuItem</key><dict><key>default</key><string>Rename with Petalfile</string></dict>
+<key>NSMessage</key><string>renameFiles</string>
+<key>NSPortName</key><string>Petalfile</string>
+<key>NSSendFileTypes</key><array><string>public.item</string></array>
+</dict>
+</array>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Petalfile names photos after events like birthdays and trips in your Calendar. Nothing leaves your Mac.</string>
+<key>NSContactsUsageDescription</key><string>Petalfile names photos after birthdays in your Contacts. Nothing leaves your Mac.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Petalfile reads recordings on your Mac to name and find them.</string>
+<key>NSRemovableVolumesUsageDescription</key><string>Petalfile imports photos and videos from your camera card.</string>
+<key>NSDesktopFolderUsageDescription</key><string>Petalfile reads and sorts files in folders you choose.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Petalfile reads and sorts files in folders you choose.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Petalfile reads and sorts files in folders you choose.</string>
+</dict></plist>
