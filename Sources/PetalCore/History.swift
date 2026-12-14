@@ -8,6 +8,8 @@ public struct HistoryEntry: Codable, Identifiable, Equatable {
     public var newPath: String
     public var reason: String
     public var undone: Bool
+    public var kind: FileKind? = nil
+    public var paper: PaperType? = nil
 }
 
 public final class History: ObservableObject {

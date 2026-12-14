@@ -247,3 +247,88 @@ final class NamingPolishTests: XCTestCase {
         XCTAssertEqual(dmg.name, "Setup.dmg")
     }
 }
+
+final class RulesTests: XCTestCase {
+    func testParsesPlainWords() throws {
+        let r = try XCTUnwrap(RuleParser.parse("Bank statements go in Finance, by year."))
+        XCTAssertEqual(r.match.papers, [.bankStatement])
+        XCTAssertEqual(r.folder, "Finance")
+        XCTAssertTrue(r.byYear)
+
+        let multi = try XCTUnwrap(RuleParser.parse("Invoices and receipts should go into Work/Billing"))
+        XCTAssertEqual(Set(multi.match.papers), [.invoice, .receipt])
+        XCTAssertEqual(multi.folder, "Work/Billing")
+        XCTAssertFalse(multi.byYear)
+
+        let sender = try XCTUnwrap(RuleParser.parse("Anything from Nimbus goes to the Clients folder"))
+        XCTAssertEqual(sender.match.senders, ["nimbus"])
+        XCTAssertEqual(sender.folder, "Clients")
+
+        let kind = try XCTUnwrap(RuleParser.parse("screenshots move to Pictures/Shots"))
+        XCTAssertEqual(kind.match.kinds, [.screenshot])
+
+        let keyword = try XCTUnwrap(RuleParser.parse("mortgage papers go in Home"))
+        XCTAssertEqual(keyword.match.keywords, ["mortgage paper"])
+
+        XCTAssertNil(RuleParser.parse("this is not a rule"))
+        XCTAssertNil(RuleParser.parse("invoices go in "))
+    }
+
+    func testRuleOverridesDefaultFolder() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        writeTextPDF(["Nimbus Cloud Services", "Invoice", "Total due $138.80", "Date: 2026-10-02"], to: dir.appendingPathComponent("invoice.pdf"))
+        var settings = SortSettings()
+        settings.rules = [try XCTUnwrap(RuleParser.parse("Anything from Nimbus goes in Clients, by year"))]
+        let items = await Planner.plan(root: dir, settings: settings)
+        let item = try XCTUnwrap(items.first)
+        XCTAssertEqual(item.folderPath, "Clients/2026")
+        XCTAssertTrue(item.why.contains("Your rule"))
+
+        settings.rules[0].enabled = false
+        let off = await Planner.plan(root: dir, settings: settings)
+        XCTAssertEqual(off.first?.folderPath, "Finance/2026")
+    }
+
+    func testLearnsFromManualMove() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        writeTextPDF(["Nimbus Cloud Services", "Invoice", "Total due $138.80", "Date: 2026-10-02"], to: dir.appendingPathComponent("invoice.pdf"))
+        let history = History(storeURL: dir.appendingPathComponent("../\(UUID().uuidString).json").standardizedFileURL)
+        let items = await Planner.plan(root: dir, settings: SortSettings())
+        Mover.apply(items, root: dir, history: history)
+        let sortedPath = try XCTUnwrap(history.entries.first?.newPath)
+        XCTAssertTrue(sortedPath.contains("Finance/2026"))
+
+        XCTAssertTrue(Learner.detect(history: history, root: dir, known: []).isEmpty)
+
+        let mine = dir.appendingPathComponent("Clients/Nimbus", isDirectory: true)
+        try FileManager.default.createDirectory(at: mine, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(atPath: sortedPath, toPath: mine.appendingPathComponent(URL(fileURLWithPath: sortedPath).lastPathComponent).path)
+
+        let learned = Learner.detect(history: history, root: dir, known: [])
+        XCTAssertEqual(learned.count, 1)
+        XCTAssertEqual(learned.first?.folder, "Clients/Nimbus")
+        XCTAssertEqual(learned.first?.paper, .invoice)
+        XCTAssertTrue(Learner.detect(history: history, root: dir, known: learned).isEmpty)
+
+        writeTextPDF(["Acme Corp", "Invoice", "Total due $20.00", "Date: 2026-11-02"], to: dir.appendingPathComponent("download (3).pdf"))
+        var settings = SortSettings()
+        settings.learned = learned
+        let next = await Planner.plan(root: dir, settings: settings)
+        XCTAssertEqual(next.first { $0.oldName == "download (3).pdf" }?.folderPath, "Clients/Nimbus")
+    }
+
+    func testPlanFromSpecificFilesOnly() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = dir.appendingPathComponent("IMG_1.png"), b = dir.appendingPathComponent("IMG_2.png")
+        try writePNG(drawLines(["Receipt", "Total $5.00", "2026-01-05"], size: CGSize(width: 600, height: 300)), to: a)
+        try writePNG(drawLines(["Receipt", "Total $9.00", "2026-01-06"], size: CGSize(width: 600, height: 300)), to: b)
+        var settings = SortSettings()
+        settings.naming.onlyUnclear = false
+        let items = await Planner.plan(urls: [a], settings: settings)
+        XCTAssertEqual(items.count, 1)
+        XCTAssertTrue(items[0].newName.contains("5.00"))
+    }
+}

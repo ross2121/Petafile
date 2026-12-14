@@ -13,6 +13,7 @@ public struct PlanItem: Identifiable {
     public var duplicateOf: URL?
     public var skipReason: String?
     public var usedIntelligence = false
+    public var ruleApplied = false
 
     public var oldName: String { url.lastPathComponent }
     public var renamed: Bool { newName != oldName }
@@ -21,6 +22,8 @@ public struct PlanItem: Identifiable {
 public struct SortSettings: Codable, Equatable {
     public var naming = NamingStyle()
     public var yearFolders = true
+    public var rules: [SortRule] = []
+    public var learned: [LearnedRule] = []
     public init() {}
 }
 
@@ -70,7 +73,10 @@ public enum Planner {
     }
 
     public static func plan(root: URL, settings: SortSettings, progress: @escaping (Int, Int) -> Void = { _, _ in }) async -> [PlanItem] {
-        let urls = candidates(in: root)
+        await plan(urls: candidates(in: root), settings: settings, progress: progress)
+    }
+
+    public static func plan(urls: [URL], settings: SortSettings, progress: @escaping (Int, Int) -> Void = { _, _ in }) async -> [PlanItem] {
         var items: [PlanItem?] = Array(repeating: nil, count: urls.count)
         var seen: [String: URL] = [:]
         var hashes: [Int: String] = [:]
@@ -119,7 +125,7 @@ public enum Planner {
                 item.newName = item.oldName
                 item.why = "Identical to \(original.oldName), so it goes to Duplicates. Nothing is deleted."
             }
-            if item.skipReason == nil, settings.yearFolders, item.duplicateOf == nil,
+            if item.skipReason == nil, settings.yearFolders, item.duplicateOf == nil, !item.ruleApplied,
                [.invoice, .receipt, .bill, .bankStatement, .payslip, .taxDocument].contains(item.paper),
                let year = yearGuess(from: item.newName) {
                 item.folderPath += "/\(year)"
@@ -173,7 +179,24 @@ public enum Planner {
         let text = kind.isReadable ? await Reader.read(url, kind: kind) : ""
         let naming = await Namer.name(url: url, kind: kind, text: text, fileDate: date, style: settings.naming)
         let paper = naming.paper
-        let folder = folder(for: kind, paper: paper)
-        return PlanItem(url: url, kind: kind, paper: paper, newName: naming.name, folderPath: folder, why: naming.why, usedIntelligence: naming.usedIntelligence)
+        var target = folder(for: kind, paper: paper)
+        var why = naming.why
+        var ruleApplied = false
+        var byYear = false
+        if let rule = settings.rules.first(where: { $0.enabled && $0.matches(kind: kind, paper: paper, name: naming.name + " " + url.lastPathComponent, text: text) }) {
+            target = rule.folder
+            byYear = rule.byYear
+            ruleApplied = true
+            why += " Your rule: “\(rule.text)”."
+        } else if let learnedFolder = Learner.folder(for: kind, paper: paper, learned: settings.learned) {
+            target = learnedFolder
+            ruleApplied = true
+            why += " You moved a file like this to \(learnedFolder) before, so it goes there."
+        }
+        if byYear {
+            let year = yearGuess(from: naming.name) ?? String(Calendar.current.component(.year, from: date))
+            target += "/\(year)"
+        }
+        return PlanItem(url: url, kind: kind, paper: paper, newName: naming.name, folderPath: target, why: why, usedIntelligence: naming.usedIntelligence, ruleApplied: ruleApplied)
     }
 }

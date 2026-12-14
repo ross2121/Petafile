@@ -36,7 +36,7 @@ public enum Mover {
             do {
                 try fm.createDirectory(at: folder, withIntermediateDirectories: true)
                 try fm.moveItem(at: item.url, to: target)
-                history.append(HistoryEntry(id: UUID(), batchID: batch, date: Date(), oldPath: item.url.path, newPath: target.path, reason: item.why, undone: false))
+                history.append(HistoryEntry(id: UUID(), batchID: batch, date: Date(), oldPath: item.url.path, newPath: target.path, reason: item.why, undone: false, kind: item.kind, paper: item.paper))
                 moved += 1
             } catch {
                 failed.append((item.url.lastPathComponent, error.localizedDescription))
