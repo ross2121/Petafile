@@ -1,0 +1,156 @@
+import Foundation
+import CryptoKit
+
+public struct PlanItem: Identifiable {
+    public var id = UUID()
+    public var url: URL
+    public var kind: FileKind
+    public var paper: PaperType
+    public var newName: String
+    public var folderPath: String
+    public var why: String
+    public var isSelected = true
+    public var duplicateOf: URL?
+    public var skipReason: String?
+    public var usedIntelligence = false
+
+    public var oldName: String { url.lastPathComponent }
+    public var renamed: Bool { newName != oldName }
+}
+
+public struct SortSettings: Codable, Equatable {
+    public var naming = NamingStyle()
+    public var yearFolders = true
+    public init() {}
+}
+
+public enum Planner {
+    static let partialExtensions: Set<String> = ["crdownload", "download", "part", "partial", "tmp", "icloud"]
+    static let projectMarkers: Set<String> = [".git", "package.json", "Cargo.toml", "Package.swift", "pom.xml", "go.mod", "pyproject.toml", "Makefile"]
+
+    public static func folder(for kind: FileKind, paper: PaperType) -> String {
+        switch kind {
+        case .pdf, .document, .text, .image:
+            return paper == .unknown ? (kind == .image ? "Images" : "Documents") : paper.folder
+        case .screenshot: return "Screenshots"
+        case .photo: return "Photos"
+        case .video: return "Videos"
+        case .audio: return "Audio"
+        case .recording: return "Recordings"
+        case .archive: return "Archives"
+        case .installer, .disk: return "Installers"
+        case .font: return "Fonts"
+        case .design: return "Design"
+        case .data: return "Data"
+        case .spreadsheet: return "Spreadsheets"
+        case .presentation: return "Presentations"
+        case .ebook: return "Books"
+        case .code: return "Code"
+        case .app, .other: return ""
+        }
+    }
+
+    public static func hash(_ url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    public static func candidates(in root: URL) -> [URL] {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isHiddenKey, .isPackageKey]
+        let urls = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+        return urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    public static func isProject(_ dir: URL) -> Bool {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        return names.contains { projectMarkers.contains($0) } || names.contains { $0.hasSuffix(".xcodeproj") || $0.hasSuffix(".xcworkspace") }
+    }
+
+    public static func plan(root: URL, settings: SortSettings, progress: @escaping (Int, Int) -> Void = { _, _ in }) async -> [PlanItem] {
+        let urls = candidates(in: root)
+        var items: [PlanItem?] = Array(repeating: nil, count: urls.count)
+        var seen: [String: URL] = [:]
+        var hashes: [Int: String] = [:]
+        for (index, url) in urls.enumerated() {
+            if let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),
+               values.isDirectory == true || values.isPackage == true { continue }
+            if let digest = hash(url) { hashes[index] = digest }
+        }
+
+        var done = 0
+        let total = urls.count
+        await withTaskGroup(of: (Int, PlanItem?).self) { group in
+            var next = 0
+            func launch() {
+                guard next < urls.count else { return }
+                let index = next
+                next += 1
+                let url = urls[index]
+                group.addTask { (index, await analyze(url: url, settings: settings)) }
+            }
+            for _ in 0..<min(4, urls.count) { launch() }
+            while let (index, item) = await group.next() {
+                items[index] = item
+                done += 1
+                progress(done, total)
+                launch()
+            }
+        }
+
+        var result: [PlanItem] = []
+        for (index, maybe) in items.enumerated() {
+            guard var item = maybe else { continue }
+            if item.skipReason == nil, let digest = hashes[index] {
+                if let original = seen[digest] {
+                    item.duplicateOf = original
+                    item.folderPath = "Duplicates"
+                    item.why = "Identical to \(original.lastPathComponent), so it goes to Duplicates. Nothing is deleted."
+                } else {
+                    seen[digest] = item.url
+                }
+            }
+            if item.skipReason == nil, settings.yearFolders, item.duplicateOf == nil,
+               [.invoice, .receipt, .bill, .bankStatement, .payslip, .taxDocument].contains(item.paper),
+               let year = yearGuess(from: item.newName) {
+                item.folderPath += "/\(year)"
+            }
+            result.append(item)
+        }
+        return result
+    }
+
+    static func yearGuess(from name: String) -> String? {
+        let regex = try! NSRegularExpression(pattern: #"(20\d{2})-\d{2}-\d{2}"#)
+        let ns = name as NSString
+        guard let match = regex.firstMatch(in: name, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        return ns.substring(with: match.range(at: 1))
+    }
+
+    static func analyze(url: URL, settings: SortSettings) async -> PlanItem? {
+        let fm = FileManager.default
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .creationDateKey, .contentModificationDateKey])
+        let isDir = values?.isDirectory == true
+        if isDir {
+            let reason = isProject(url) ? "Code project, left alone." : (values?.isPackage == true ? "App or package, left alone." : "Folder, left alone.")
+            return PlanItem(url: url, kind: .other, paper: .unknown, newName: url.lastPathComponent, folderPath: "", why: reason, isSelected: false, skipReason: reason)
+        }
+        let ext = url.pathExtension.lowercased()
+        if partialExtensions.contains(ext) || url.lastPathComponent.hasPrefix(".") {
+            let reason = ext == "icloud" ? "Still in iCloud, not downloaded." : "Still downloading or temporary."
+            return PlanItem(url: url, kind: .other, paper: .unknown, newName: url.lastPathComponent, folderPath: "", why: reason, isSelected: false, skipReason: reason)
+        }
+        guard fm.isReadableFile(atPath: url.path) else {
+            return PlanItem(url: url, kind: .other, paper: .unknown, newName: url.lastPathComponent, folderPath: "", why: "Not readable.", isSelected: false, skipReason: "Not readable.")
+        }
+        let kind = FileKind.detect(url)
+        let date = values?.creationDate ?? values?.contentModificationDate ?? Date()
+        let text = kind.isReadable ? await Reader.read(url, kind: kind) : ""
+        let naming = await Namer.name(url: url, kind: kind, text: text, fileDate: date, style: settings.naming)
+        let paper = naming.paper
+        let folder = folder(for: kind, paper: paper)
+        return PlanItem(url: url, kind: kind, paper: paper, newName: naming.name, folderPath: folder, why: naming.why, usedIntelligence: naming.usedIntelligence)
+    }
+}
