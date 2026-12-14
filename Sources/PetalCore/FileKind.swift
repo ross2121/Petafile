@@ -48,7 +48,7 @@ public enum FileKind: String, Codable, CaseIterable {
 
     public var isReadable: Bool {
         switch self {
-        case .pdf, .document, .text, .image, .screenshot, .photo, .spreadsheet, .presentation, .data: return true
+        case .pdf, .document, .text, .image, .screenshot, .photo, .spreadsheet, .presentation, .data, .audio, .recording, .video: return true
         default: return false
         }
     }

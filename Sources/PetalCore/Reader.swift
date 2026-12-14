@@ -8,6 +8,7 @@ public enum Reader {
         switch kind {
         case .pdf: return await readPDF(url)
         case .image, .screenshot, .photo: return await ocr(url: url)
+        case .audio, .recording, .video: return await Transcriber.transcribe(url, kind: kind)?.text ?? ""
         case .text, .data: return readPlain(url)
         case .document:
             if url.pathExtension.lowercased() == "rtf" { return readRTF(url) }

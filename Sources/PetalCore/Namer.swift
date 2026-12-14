@@ -70,15 +70,17 @@ public enum Namer {
             return Naming(name: fallbackName(stem: stem, kind: kind, date: fileDate, ext: ext, style: style), why: "Nothing readable inside, so the name comes from the file's kind and date.", paper: facts.paper, usedIntelligence: false)
         }
 
-        var sender = facts.sender
-        var title = facts.paper == .unknown ? "" : facts.paper.label
+        let isMedia = [.audio, .recording, .video].contains(kind)
+        var sender = isMedia ? nil : facts.sender
+        var title = (facts.paper == .unknown || isMedia) ? "" : facts.paper.label
         var used = false
         if intelligenceAvailable, let ai = await askModel(text) {
-            if !ai.sender.isEmpty { sender = ai.sender }
+            if !ai.sender.isEmpty && !isMedia { sender = ai.sender }
             if !ai.title.isEmpty { title = ai.title }
             used = true
         }
 
+        if title.isEmpty && isMedia { title = spokenTitle(text) }
         if title.isEmpty && (kind == .image || kind == .screenshot || kind == .photo) {
             title = kind == .screenshot ? "Screenshot" : "Image"
         }
@@ -120,6 +122,15 @@ public enum Namer {
               let y = Int(ns.substring(with: m.range(at: 1))), let mo = Int(ns.substring(with: m.range(at: 2))), let d = Int(ns.substring(with: m.range(at: 3))),
               (1...12).contains(mo), (1...31).contains(d) else { return nil }
         return Calendar.current.date(from: DateComponents(year: y, month: mo, day: d))
+    }
+
+    static func spokenTitle(_ text: String) -> String {
+        let firstSentence = text.split(whereSeparator: { ".!?\n".contains($0) }).first.map(String.init) ?? text
+        let words = firstSentence.split(separator: " ").prefix(5).map { word -> String in
+            let w = String(word).trimmingCharacters(in: .punctuationCharacters)
+            return w.prefix(1).uppercased() + w.dropFirst()
+        }
+        return words.joined(separator: " ")
     }
 
     static func fallbackName(stem: String, kind: FileKind, date: Date, ext: String, style: NamingStyle) -> String {

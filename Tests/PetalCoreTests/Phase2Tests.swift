@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 import PDFKit
+import AVFoundation
 @testable import PetalCore
 
 func makeTempDir() throws -> URL {
@@ -330,5 +331,64 @@ final class RulesTests: XCTestCase {
         let items = await Planner.plan(urls: [a], settings: settings)
         XCTAssertEqual(items.count, 1)
         XCTAssertTrue(items[0].newName.contains("5.00"))
+    }
+}
+
+final class MediaTests: XCTestCase {
+    func say(_ text: String, to url: URL) throws {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        p.arguments = ["-o", url.path, "--data-format=aac", text]
+        try p.run()
+        p.waitUntilExit()
+    }
+
+    func testTranscribesSpokenAudio() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("New Recording 16.m4a")
+        try say("Packing list for Tokyo. Passport, charger, and two jackets. Remember to book the airport train.", to: file)
+        let transcript = await Transcriber.transcribe(file, kind: .recording)
+        print("TRANSCRIPT:", transcript?.text ?? "nil", transcript?.segments ?? [])
+        let result = try XCTUnwrap(transcript)
+        XCTAssertTrue(result.text.lowercased().contains("tokyo"))
+        XCTAssertTrue(result.text.lowercased().contains("passport"))
+    }
+
+    func testRecordingIsNamedAndSearchFindsTheMoment() async throws {
+        let dir = try makeTempDir()
+        let store = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: store) }
+        let file = dir.appendingPathComponent("New Recording 16.m4a")
+        try say("Packing list for Tokyo. Passport, charger, and two jackets. Remember to book the airport train.", to: file)
+
+        let items = await Planner.plan(root: dir, settings: SortSettings())
+        let item = try XCTUnwrap(items.first)
+        print("RECORDING →", item.newName, "|", item.folderPath)
+        XCTAssertEqual(item.folderPath, "Recordings")
+        XCTAssertTrue(item.newName.lowercased().contains("tokyo"), item.newName)
+        XCTAssertFalse(item.newName.hasPrefix("New Recording"))
+
+        let index = await SearchIndex(storeURL: store.appendingPathComponent("i.json"))
+        await index.update(root: dir)
+        let hits = index.search("airport train")
+        XCTAssertEqual(hits.first?.doc.name, "New Recording 16.m4a")
+        XCTAssertNotNil(hits.first?.moment)
+        print("MOMENT:", hits.first?.moment as Any)
+        XCTAssertGreaterThan(hits.first?.moment ?? 0, 3)
+    }
+
+    func testVideoAudioTrackIsTranscribed() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let audio = dir.appendingPathComponent("a.m4a")
+        try say("The quarterly budget meeting is moved to Thursday.", to: audio)
+        let movie = dir.appendingPathComponent("clip.mov")
+        let session = try XCTUnwrap(AVAssetExportSession(asset: AVURLAsset(url: audio), presetName: AVAssetExportPresetPassthrough))
+        try await session.export(to: movie, as: .mov)
+        XCTAssertEqual(FileKind.detect(movie), .video)
+        let transcript = await Transcriber.transcribe(movie, kind: .video)
+        print("VIDEO TRANSCRIPT:", transcript?.text ?? "nil")
+        XCTAssertTrue(transcript?.text.lowercased().contains("budget") == true)
     }
 }

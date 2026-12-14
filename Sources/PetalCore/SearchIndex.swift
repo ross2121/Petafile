@@ -10,12 +10,14 @@ public struct IndexedDoc: Codable, Identifiable {
     public var snippet: String
     public var modified: Date
     public var vector: Data?
+    public var segments: [TranscriptSegment]? = nil
 }
 
 public struct SearchHit: Identifiable {
     public var id: String { doc.path }
     public var doc: IndexedDoc
     public var score: Double
+    public var moment: TimeInterval? = nil
 }
 
 public struct ParsedQuery {
@@ -116,10 +118,19 @@ public final class SearchIndex: ObservableObject {
 
     static func build(url: URL, modified: Date) async -> IndexedDoc {
         let kind = FileKind.detect(url)
-        let text = kind.isReadable ? await Reader.read(url, kind: kind) : ""
+        var text = ""
+        var segments: [TranscriptSegment]?
+        if [.audio, .recording, .video].contains(kind) {
+            if let transcript = await Transcriber.transcribe(url, kind: kind) {
+                text = transcript.text
+                segments = transcript.segments
+            }
+        } else if kind.isReadable {
+            text = await Reader.read(url, kind: kind)
+        }
         let snippet = String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(1200))
         let label = url.deletingPathExtension().lastPathComponent
-        return IndexedDoc(path: url.path, name: url.lastPathComponent, kind: kind, snippet: snippet, modified: modified, vector: vector(for: label + ". " + snippet))
+        return IndexedDoc(path: url.path, name: url.lastPathComponent, kind: kind, snippet: snippet, modified: modified, vector: vector(for: label + ". " + snippet), segments: segments)
     }
 
     static let kindWords: [String: Set<FileKind>] = [
@@ -268,7 +279,16 @@ public final class SearchIndex: ObservableObject {
                 semantic = max(0, Self.cosine(queryVector, vec))
             }
             if keyword > 0 || semantic >= 0.55 {
-                hits.append(SearchHit(doc: doc, score: keyword + semantic * 2))
+                var moment: TimeInterval?
+                if let segments = doc.segments {
+                    var bestScore = 0
+                    for segment in segments {
+                        let tokens = Self.tokens(segment.text)
+                        let count = expanded.filter { variants in variants.contains { Self.matches($0.word, in: tokens) } }.count
+                        if count > bestScore { bestScore = count; moment = segment.start }
+                    }
+                }
+                hits.append(SearchHit(doc: doc, score: keyword + semantic * 2, moment: moment))
             }
         }
         return Array(hits.sorted { $0.score != $1.score ? $0.score > $1.score : $0.doc.modified > $1.doc.modified }.prefix(limit))
