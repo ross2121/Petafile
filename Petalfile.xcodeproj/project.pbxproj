@@ -17,6 +17,7 @@
 		75CBAA1E2C146069F4206FB7 /* Import.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DB16DFABC41577B1B1D6767 /* Import.swift */; };
 		950142F2680448FD0A0293EB /* Mover.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC9FBF5601FACD587A9D6023 /* Mover.swift */; };
 		3DA783F2F8D44E535C169482 /* Namer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB98DFA0282C3A12737EB31 /* Namer.swift */; };
+		EC14513E83568A1004BCD9BC /* Operations.swift in Sources */ = {isa = PBXBuildFile; fileRef = C514EE48875A8688DEBF9B04 /* Operations.swift */; };
 		8808A30BFBA319EE158FAE1C /* Photos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A5E38D42CDB260F634A937F /* Photos.swift */; };
 		D9ABC6012151DE89283BE553 /* Planner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61F214994F123B8072F67988 /* Planner.swift */; };
 		12D8F43CA8F0843D1936D00E /* Reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D80C6EE6037F3C6E5EEE68A /* Reader.swift */; };
@@ -31,9 +32,11 @@
 		D9BFD3CC6C5FF6CB539D5FFD /* CollectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50C0979484436B633A8F7E7E /* CollectionsView.swift */; };
 		577B76F48A9FE79E634E3651 /* CommandBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D8475F8A885888863666963 /* CommandBar.swift */; };
 		AD34A354E52A2286242490B4 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7BDED9A6B711EEC0A20E2D0 /* ContentView.swift */; };
+		4A8613A8AFBB1A273C297A3E /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00F549F0054FD99431B9DCAB /* Intents.swift */; };
 		8614B04D0868A137AE74C149 /* PetalfileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 068EF55A0E5F08965BD35D5E /* PetalfileApp.swift */; };
 		35273ABD5C55030A1B6B1A29 /* PetalCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20EF520126CAB49C767C089 /* PetalCoreTests.swift */; };
 		36098484971EFFC835EBA4CB /* Phase2Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54FEDB5ADE453E9753B4BFE2 /* Phase2Tests.swift */; };
+		6E1B01E1379D06F5CF41CA14 /* AppIntents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5A6D961E1136FF73375C6736 /* AppIntents.framework */; };
 		A266D3CD1C4C38FD9AE81D39 /* PetalCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F26DD3F4804EF47D330CD4A8 /* PetalCore.framework */; };
 		34665EE79F83FE752F27D50F /* PetalCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = F26DD3F4804EF47D330CD4A8 /* PetalCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		931F2B8FAE56F485E29DA44B /* PetalCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F26DD3F4804EF47D330CD4A8 /* PetalCore.framework */; };
@@ -80,6 +83,7 @@
 		2DB16DFABC41577B1B1D6767 /* Import.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Import.swift"; sourceTree = "<group>"; };
 		CC9FBF5601FACD587A9D6023 /* Mover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Mover.swift"; sourceTree = "<group>"; };
 		2BB98DFA0282C3A12737EB31 /* Namer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Namer.swift"; sourceTree = "<group>"; };
+		C514EE48875A8688DEBF9B04 /* Operations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Operations.swift"; sourceTree = "<group>"; };
 		2A5E38D42CDB260F634A937F /* Photos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Photos.swift"; sourceTree = "<group>"; };
 		61F214994F123B8072F67988 /* Planner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Planner.swift"; sourceTree = "<group>"; };
 		5D80C6EE6037F3C6E5EEE68A /* Reader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Reader.swift"; sourceTree = "<group>"; };
@@ -94,6 +98,7 @@
 		50C0979484436B633A8F7E7E /* CollectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CollectionsView.swift"; sourceTree = "<group>"; };
 		9D8475F8A885888863666963 /* CommandBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandBar.swift"; sourceTree = "<group>"; };
 		B7BDED9A6B711EEC0A20E2D0 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ContentView.swift"; sourceTree = "<group>"; };
+		00F549F0054FD99431B9DCAB /* Intents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Intents.swift"; sourceTree = "<group>"; };
 		068EF55A0E5F08965BD35D5E /* PetalfileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PetalfileApp.swift"; sourceTree = "<group>"; };
 		D20EF520126CAB49C767C089 /* PetalCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PetalCoreTests.swift"; sourceTree = "<group>"; };
 		54FEDB5ADE453E9753B4BFE2 /* Phase2Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Phase2Tests.swift"; sourceTree = "<group>"; };
@@ -102,6 +107,7 @@
 		F26DD3F4804EF47D330CD4A8 /* PetalCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = PetalCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		49250341B6F9D3BD03DCCEA9 /* Petalfile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Petalfile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0713E66875DE67BF10088F11 /* PetalCoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PetalCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A6D961E1136FF73375C6736 /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -118,6 +124,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A266D3CD1C4C38FD9AE81D39 /* PetalCore.framework */,
+				6E1B01E1379D06F5CF41CA14 /* AppIntents.framework */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -145,6 +152,7 @@
 				2DB16DFABC41577B1B1D6767 /* Import.swift */,
 				CC9FBF5601FACD587A9D6023 /* Mover.swift */,
 				2BB98DFA0282C3A12737EB31 /* Namer.swift */,
+				C514EE48875A8688DEBF9B04 /* Operations.swift */,
 				2A5E38D42CDB260F634A937F /* Photos.swift */,
 				61F214994F123B8072F67988 /* Planner.swift */,
 				5D80C6EE6037F3C6E5EEE68A /* Reader.swift */,
@@ -165,6 +173,7 @@
 				50C0979484436B633A8F7E7E /* CollectionsView.swift */,
 				9D8475F8A885888863666963 /* CommandBar.swift */,
 				B7BDED9A6B711EEC0A20E2D0 /* ContentView.swift */,
+				00F549F0054FD99431B9DCAB /* Intents.swift */,
 				068EF55A0E5F08965BD35D5E /* PetalfileApp.swift */,
 			);
 			path = "Petalfile"; sourceTree = "<group>";
@@ -200,6 +209,13 @@
 			);
 			path = "Resources"; sourceTree = "<group>";
 		};
+		4694CB637662707E8F08AF58 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				5A6D961E1136FF73375C6736 /* AppIntents.framework */,
+			);
+			name = "Frameworks"; sourceTree = "<group>";
+		};
 		49108901BA9D37D35762520D /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -215,6 +231,7 @@
 				9471FCDFD2CAB1D034660E8A /* Sources */,
 				5244435607A3CE9487AC8E7A /* Tests */,
 				E6E950B8E34A6EF9A78DD1A0 /* Resources */,
+				4694CB637662707E8F08AF58 /* Frameworks */,
 				49108901BA9D37D35762520D /* Products */,
 			);
 			sourceTree = "<group>";
@@ -331,6 +348,7 @@
 				75CBAA1E2C146069F4206FB7 /* Import.swift */,
 				950142F2680448FD0A0293EB /* Mover.swift */,
 				3DA783F2F8D44E535C169482 /* Namer.swift */,
+				EC14513E83568A1004BCD9BC /* Operations.swift */,
 				8808A30BFBA319EE158FAE1C /* Photos.swift */,
 				D9ABC6012151DE89283BE553 /* Planner.swift */,
 				12D8F43CA8F0843D1936D00E /* Reader.swift */,
@@ -352,6 +370,7 @@
 				D9BFD3CC6C5FF6CB539D5FFD /* CollectionsView.swift */,
 				577B76F48A9FE79E634E3651 /* CommandBar.swift */,
 				AD34A354E52A2286242490B4 /* ContentView.swift */,
+				4A8613A8AFBB1A273C297A3E /* Intents.swift */,
 				8614B04D0868A137AE74C149 /* PetalfileApp.swift */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

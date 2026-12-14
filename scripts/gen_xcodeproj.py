@@ -21,6 +21,7 @@ def add(section, text):
 PROJECT = uid("project")
 MAIN_GROUP, SRC_GROUP, CORE_GROUP, APP_GROUP = uid("g.main"), uid("g.sources"), uid("g.core"), uid("g.app")
 TESTS_GROUP, TESTS_SUB, RES_GROUP, PROD_GROUP = uid("g.tests"), uid("g.testssub"), uid("g.res"), uid("g.products")
+FW_GROUP = uid("g.frameworks")
 
 T_CORE, T_APP, T_TEST = uid("t.core"), uid("t.app"), uid("t.test")
 P_CORE, P_APP, P_TEST = uid("p.core"), uid("p.app"), uid("p.test")
@@ -48,6 +49,8 @@ add("PBXFileReference", f'\t\t{uid("prod.core")} /* PetalCore.framework */ = {{i
 add("PBXFileReference", f'\t\t{uid("prod.app")} /* Petalfile.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Petalfile.app; sourceTree = BUILT_PRODUCTS_DIR; }};')
 add("PBXFileReference", f'\t\t{uid("prod.test")} /* PetalCoreTests.xctest */ = {{isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PetalCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; }};')
 
+add("PBXFileReference", f'\t\t{uid("sys.appintents")} /* AppIntents.framework */ = {{isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; }};')
+bfile("bf.app.appintents", "AppIntents.framework", uid("sys.appintents"), "Frameworks")
 bfile("bf.app.link", "PetalCore.framework", uid("prod.core"), "Frameworks")
 bfile("bf.app.embed", "PetalCore.framework", uid("prod.core"), "Embed Frameworks", "CodeSignOnCopy, RemoveHeadersOnCopy, ")
 bfile("bf.test.link", "PetalCore.framework", uid("prod.core"), "Frameworks")
@@ -64,8 +67,9 @@ group(SRC_GROUP, "Sources", "Sources", [(CORE_GROUP, "PetalCore"), (APP_GROUP, "
 group(TESTS_SUB, "PetalCoreTests", "PetalCoreTests", [(uid("test/" + f), f) for f in tests])
 group(TESTS_GROUP, "Tests", "Tests", [(TESTS_SUB, "PetalCoreTests")])
 group(RES_GROUP, "Resources", "Resources", [(uid("res/Info.plist"), "Info.plist"), (uid("res/ent"), "Petalfile.entitlements")])
+group(FW_GROUP, "Frameworks", None, [(uid("sys.appintents"), "AppIntents.framework")])
 group(PROD_GROUP, "Products", None, [(uid("prod.core"), "PetalCore.framework"), (uid("prod.app"), "Petalfile.app"), (uid("prod.test"), "PetalCoreTests.xctest")])
-group(MAIN_GROUP, "", None, [(SRC_GROUP, "Sources"), (TESTS_GROUP, "Tests"), (RES_GROUP, "Resources"), (PROD_GROUP, "Products")])
+group(MAIN_GROUP, "", None, [(SRC_GROUP, "Sources"), (TESTS_GROUP, "Tests"), (RES_GROUP, "Resources"), (FW_GROUP, "Frameworks"), (PROD_GROUP, "Products")])
 
 def phase(kind, key, files, extra=""):
     fl = "\n".join(f"\t\t\t\t{uid(k)} /* {n} */," for k, n in files)
@@ -74,7 +78,7 @@ def phase(kind, key, files, extra=""):
 phase("PBXSourcesBuildPhase", "ph.core.src", [("bf.core/" + f, f) for f in core])
 phase("PBXFrameworksBuildPhase", "ph.core.fw", [])
 phase("PBXSourcesBuildPhase", "ph.app.src", [("bf.app/" + f, f) for f in app])
-phase("PBXFrameworksBuildPhase", "ph.app.fw", [("bf.app.link", "PetalCore.framework")])
+phase("PBXFrameworksBuildPhase", "ph.app.fw", [("bf.app.link", "PetalCore.framework"), ("bf.app.appintents", "AppIntents.framework")])
 phase("PBXResourcesBuildPhase", "ph.app.res", [])
 phase("PBXCopyFilesBuildPhase", "ph.app.embed", [("bf.app.embed", "PetalCore.framework")], '\t\t\tdstPath = "";\n\t\t\tdstSubfolderSpec = 10;\n')
 phase("PBXSourcesBuildPhase", "ph.test.src", [("bf.test/" + f, f) for f in tests])

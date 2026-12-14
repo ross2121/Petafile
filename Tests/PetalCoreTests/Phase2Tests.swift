@@ -841,3 +841,33 @@ final class CollectionTests: XCTestCase {
         XCTAssertTrue(fy.url.lastPathComponent.contains("FY 2026-27"), fy.url.lastPathComponent)
     }
 }
+
+final class OperationsTests: XCTestCase {
+    func testSortFolderAndFindAreWhatShortcutsRun() async throws {
+        let dir = try makeTempDir(); let store = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: store) }
+        writeTextPDF(["ANA boarding pass", "Flight NH 211 from Los Angeles to Tokyo Haneda", "Seat 34A departure 2026-11-02"], to: dir.appendingPathComponent("download (3).pdf"))
+        try Data([5, 5]).write(to: dir.appendingPathComponent("Tool.dmg"))
+        let history = History(storeURL: store.appendingPathComponent("h.json"))
+        let outcome = await Operations.sortFolder(dir, settings: SortSettings(), history: history)
+        XCTAssertEqual(outcome.moved, 2)
+
+        let index = SearchIndex(storeURL: store.appendingPathComponent("i.json"))
+        await index.update(root: dir)
+        let found = Operations.find("flight to Tokyo", index: index)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertTrue(found[0].path.contains("Travel"))
+        XCTAssertTrue(Operations.find("quantum chromodynamics", index: index).isEmpty)
+
+        try FileManager.default.removeItem(at: found[0])
+        XCTAssertTrue(Operations.find("flight to Tokyo", index: index).isEmpty)
+    }
+
+    func testLoadSettingsDefaultsAndReadsSaved() throws {
+        let suite = UserDefaults(suiteName: "petal-test-\(UUID().uuidString)")!
+        XCTAssertEqual(Operations.loadSettings(defaults: suite), SortSettings())
+        var s = SortSettings(); s.fiscalStartMonth = 4
+        suite.set(try JSONEncoder().encode(s), forKey: "settings")
+        XCTAssertEqual(Operations.loadSettings(defaults: suite).fiscalStartMonth, 4)
+    }
+}
