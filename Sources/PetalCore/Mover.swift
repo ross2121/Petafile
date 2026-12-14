@@ -30,8 +30,9 @@ public enum Mover {
         var failed: [(String, String)] = []
         for item in items where item.isSelected && item.skipReason == nil {
             let folder = item.folderPath.isEmpty ? root : root.appendingPathComponent(item.folderPath, isDirectory: true)
-            let target = uniqueURL(folder.appendingPathComponent(Namer.sanitize(item.newName)))
-            if target == item.url { continue }
+            let desired = folder.appendingPathComponent(Namer.sanitize(item.newName))
+            if desired.standardizedFileURL == item.url.standardizedFileURL { continue }
+            let target = uniqueURL(desired)
             do {
                 try fm.createDirectory(at: folder, withIntermediateDirectories: true)
                 try fm.moveItem(at: item.url, to: target)

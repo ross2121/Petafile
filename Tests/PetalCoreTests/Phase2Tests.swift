@@ -1,0 +1,221 @@
+import XCTest
+import AppKit
+import PDFKit
+@testable import PetalCore
+
+func makeTempDir() throws -> URL {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}
+
+func setTimes(_ url: URL, daysAgo: Int) {
+    let t = Date().addingTimeInterval(-Double(daysAgo) * 86_400).timeIntervalSince1970
+    var times = [timeval(tv_sec: Int(t), tv_usec: 0), timeval(tv_sec: Int(t), tv_usec: 0)]
+    utimes(url.path, &times)
+}
+
+func drawLines(_ lines: [String], size: CGSize = CGSize(width: 612, height: 792)) -> NSImage {
+    let image = NSImage(size: size)
+    image.lockFocus()
+    NSColor.white.setFill()
+    NSRect(origin: .zero, size: size).fill()
+    var y = size.height - 80
+    for line in lines {
+        (line as NSString).draw(at: NSPoint(x: 50, y: y), withAttributes: [.font: NSFont.systemFont(ofSize: 22), .foregroundColor: NSColor.black])
+        y -= 40
+    }
+    image.unlockFocus()
+    return image
+}
+
+func writePNG(_ image: NSImage, to url: URL) throws {
+    let rep = NSBitmapImageRep(data: image.tiffRepresentation!)!
+    try rep.representation(using: .png, properties: [:])!.write(to: url)
+}
+
+func writeTextPDF(_ lines: [String], to url: URL) {
+    var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+    let ctx = CGContext(url as CFURL, mediaBox: &box, nil)!
+    ctx.beginPDFPage(nil)
+    let gc = NSGraphicsContext(cgContext: ctx, flipped: false)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = gc
+    var y = 700.0
+    for line in lines {
+        (line as NSString).draw(at: NSPoint(x: 50, y: y), withAttributes: [.font: NSFont.systemFont(ofSize: 16)])
+        y -= 28
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    ctx.endPDFPage()
+    ctx.closePDF()
+}
+
+final class Phase2Tests: XCTestCase {
+    func testUnchangedFileIsNotRenamedWithSuffix() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("Clean Name.xyz")
+        try Data([1]).write(to: file)
+        let item = PlanItem(url: file, kind: .other, paper: .unknown, newName: "Clean Name.xyz", folderPath: "", why: "")
+        let history = History(storeURL: dir.appendingPathComponent("h.json"))
+        let outcome = Mover.apply([item], root: dir, history: history)
+        XCTAssertEqual(outcome.moved, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testAutoSortReactsToNewFile() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let history = History(storeURL: dir.appendingPathComponent("../\(UUID().uuidString).json").standardizedFileURL)
+        let sorter = AutoSorter(root: dir, settings: SortSettings(), history: history, watchDelay: 0.3)
+        sorter.settleSeconds = 0
+        let sorted = expectation(description: "sorted")
+        sorter.onSorted = { entries in if !entries.isEmpty { sorted.fulfill() } }
+        XCTAssertTrue(sorter.start())
+        try await Task.sleep(nanoseconds: 600_000_000)
+        try Data([9, 9, 9]).write(to: dir.appendingPathComponent("Tool.dmg"))
+        await fulfillment(of: [sorted], timeout: 8)
+        sorter.stop()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("Installers/Tool.dmg").path))
+    }
+
+    func testAutoSortSkipsFilesStillBeingWritten() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let history = History(storeURL: dir.appendingPathComponent("../\(UUID().uuidString).json").standardizedFileURL)
+        let sorter = AutoSorter(root: dir, settings: SortSettings(), history: history)
+        sorter.settleSeconds = 60
+        try Data([9]).write(to: dir.appendingPathComponent("Fresh.dmg"))
+        let outcome = await sorter.runOnce()
+        XCTAssertNil(outcome)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("Fresh.dmg").path))
+    }
+
+    func testCleanupFindsAndArchivesNeverDeletes() throws {
+        let dir = try makeTempDir()
+        let apps = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: apps) }
+        try FileManager.default.createDirectory(at: apps.appendingPathComponent("Zoom.app"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Screenshots"), withIntermediateDirectories: true)
+
+        let installer = dir.appendingPathComponent("Zoom-6.1.dmg"); try Data(count: 10).write(to: installer)
+        let oldShot = dir.appendingPathComponent("Screenshots/Screenshot old.png"); try Data(count: 10).write(to: oldShot); setTimes(oldShot, daysAgo: 90)
+        let newShot = dir.appendingPathComponent("Screenshots/Screenshot new.png"); try Data(count: 10).write(to: newShot)
+        let stale = dir.appendingPathComponent("notes.txt"); try Data(count: 10).write(to: stale); setTimes(stale, daysAgo: 400)
+        let big = dir.appendingPathComponent("big.bin"); try Data(count: 2_000_000).write(to: big)
+
+        var thresholds = CleanupThresholds()
+        thresholds.applicationsDirs = [apps]
+        thresholds.largeBytes = 1_000_000
+        let items = Cleanup.scan(root: dir, thresholds: thresholds)
+        let byName = Dictionary(uniqueKeysWithValues: items.map { ($0.url.lastPathComponent, $0.kind) })
+        XCTAssertEqual(byName["Zoom-6.1.dmg"], .installer)
+        XCTAssertEqual(byName["Screenshot old.png"], .oldScreenshot)
+        XCTAssertNil(byName["Screenshot new.png"])
+        XCTAssertEqual(byName["notes.txt"], .stale)
+        XCTAssertEqual(byName["big.bin"], .large)
+
+        let history = History(storeURL: dir.appendingPathComponent("../\(UUID().uuidString).json").standardizedFileURL)
+        let outcome = Cleanup.archive(items, root: dir, history: history)
+        XCTAssertEqual(outcome.moved, 4)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("Old files/Installers/Zoom-6.1.dmg").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: installer.path))
+
+        let again = Cleanup.scan(root: dir, thresholds: thresholds)
+        XCTAssertTrue(again.isEmpty)
+
+        XCTAssertEqual(Mover.undoBatch(outcome.batchID, history: history), 4)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: installer.path))
+    }
+
+    func testQueryParsing() {
+        let q = SearchIndex.parse("find my pdf invoices from last week")
+        XCTAssertTrue(q.kinds.contains(.pdf))
+        XCTAssertNotNil(q.range)
+        XCTAssertTrue(q.terms.contains("invoices"))
+        let k = SearchIndex.parse("flight to Tokyo")
+        XCTAssertEqual(k.terms, ["flight", "tokyo"])
+    }
+
+    func testAskVerification() {
+        XCTAssertTrue(Ask.verify(answer: "The trip cost $482.10.", against: ["Total due $482.10 thanks"]))
+        XCTAssertFalse(Ask.verify(answer: "The trip cost $999.00.", against: ["Total due $482.10 thanks"]))
+        XCTAssertTrue(Ask.verify(answer: "I could not find it.", against: ["x"]))
+    }
+
+    func testRealPDFAndImageEndToEnd() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        writeTextPDF(["Nimbus Cloud Services", "Invoice", "Bill to: Youval", "Total due $138.80", "Date: 2026-10-02"], to: dir.appendingPathComponent("invoice.pdf"))
+        try writePNG(drawLines(["DAILY BASKET", "Receipt", "Total $12.50", "2026-11-09"], size: CGSize(width: 800, height: 400)), to: dir.appendingPathComponent("IMG_4100.png"))
+        let scanned = PDFDocument()
+        scanned.insert(PDFPage(image: drawLines(["Western Power Distribution", "Your bill", "Amount payable $62.40", "2026-10-03"]))!, at: 0)
+        scanned.write(to: dir.appendingPathComponent("download (20).pdf"))
+
+        let items = await Planner.plan(root: dir, settings: SortSettings())
+        let pdf = try XCTUnwrap(items.first { $0.oldName == "invoice.pdf" })
+        let photo = try XCTUnwrap(items.first { $0.oldName == "IMG_4100.png" })
+        let scan = try XCTUnwrap(items.first { $0.oldName == "download (20).pdf" })
+        print("PDF  →", pdf.newName, "|", pdf.folderPath)
+        print("IMG  →", photo.newName, "|", photo.folderPath)
+        print("SCAN →", scan.newName, "|", scan.folderPath)
+        XCTAssertTrue(pdf.newName.contains("138.80"), pdf.newName)
+        XCTAssertTrue(pdf.newName.contains("2026-10-02"), pdf.newName)
+        XCTAssertTrue(photo.newName.contains("12.50"), photo.newName)
+        XCTAssertTrue(scan.newName.contains("62.40"), scan.newName)
+        XCTAssertTrue(pdf.folderPath.hasPrefix("Finance"))
+    }
+
+    func testSearchByMeaning() async throws {
+        let dir = try makeTempDir()
+        let store = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: store) }
+        writeTextPDF(["ANA boarding pass", "Flight NH 211 from Los Angeles to Tokyo Haneda", "Seat 34A departure 2026-11-02"], to: dir.appendingPathComponent("Boarding pass.pdf"))
+        writeTextPDF(["Pacific Gas and Electric", "Your electricity bill", "Amount due $88.10"], to: dir.appendingPathComponent("PG&E bill.pdf"))
+        try "Recipe for banana bread: flour, sugar, bananas".write(to: dir.appendingPathComponent("recipe.txt"), atomically: true, encoding: .utf8)
+
+        let index = SearchIndex(storeURL: store.appendingPathComponent("i.json"))
+        await index.update(root: dir)
+        XCTAssertEqual(index.docs.count, 3)
+
+        let direct = index.search("flight to Tokyo")
+        XCTAssertEqual(direct.first?.doc.name, "Boarding pass.pdf")
+        let meaning = index.search("airplane trip to Japan")
+        print("meaning hits:", meaning.map { "\($0.doc.name) \(String(format: "%.2f", $0.score))" })
+        XCTAssertEqual(meaning.first?.doc.name, "Boarding pass.pdf")
+        let power = index.search("how much was my electric bill")
+        XCTAssertEqual(power.first?.doc.name, "PG&E bill.pdf")
+        let kindFiltered = index.search("txt")
+        XCTAssertTrue(kindFiltered.allSatisfy { $0.doc.kind != .pdf } || kindFiltered.isEmpty)
+
+        let reloaded = SearchIndex(storeURL: store.appendingPathComponent("i.json"))
+        XCTAssertEqual(reloaded.docs.count, 3)
+    }
+}
+
+final class QueryDateTests: XCTestCase {
+    func testRelativeRanges() {
+        let cal = Calendar.current
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 12))!
+        let week = SearchIndex.parse("pdf invoices from last week", now: now)
+        XCTAssertNotNil(week.range)
+        XCTAssertTrue(week.range!.contains(cal.date(from: DateComponents(year: 2026, month: 12, day: 8))!))
+        XCTAssertFalse(week.range!.contains(now))
+        XCTAssertEqual(week.terms, ["invoices"])
+
+        let nov = SearchIndex.parse("bills in November", now: now)
+        XCTAssertTrue(nov.range!.contains(cal.date(from: DateComponents(year: 2026, month: 11, day: 20))!))
+        XCTAssertEqual(nov.terms, ["bills"])
+
+        let older = SearchIndex.parse("tax papers december 2024", now: now)
+        XCTAssertTrue(older.range!.contains(cal.date(from: DateComponents(year: 2024, month: 12, day: 5))!))
+
+        let modal = SearchIndex.parse("files I may need", now: now)
+        XCTAssertNil(modal.range)
+
+        let days = SearchIndex.parse("screenshots last 3 days", now: now)
+        XCTAssertNotNil(days.range)
+        XCTAssertTrue(days.kinds.contains(.screenshot))
+    }
+}

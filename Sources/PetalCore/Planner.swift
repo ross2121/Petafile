@@ -30,10 +30,10 @@ public enum Planner {
 
     public static func folder(for kind: FileKind, paper: PaperType) -> String {
         switch kind {
-        case .pdf, .document, .text, .image:
-            return paper == .unknown ? (kind == .image ? "Images" : "Documents") : paper.folder
+        case .pdf, .document, .text, .image, .photo:
+            if paper != .unknown { return paper.folder }
+            return kind == .image ? "Images" : (kind == .photo ? "Photos" : "Documents")
         case .screenshot: return "Screenshots"
-        case .photo: return "Photos"
         case .video: return "Videos"
         case .audio: return "Audio"
         case .recording: return "Recordings"
