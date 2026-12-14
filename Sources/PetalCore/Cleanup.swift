@@ -95,13 +95,13 @@ public enum Cleanup {
     }
 
     @discardableResult
-    public static func archive(_ items: [CleanupItem], root: URL, history: History) -> MoveOutcome {
+    public static func archive(_ items: [CleanupItem], root: URL, history: History, folder customFolder: String? = nil) -> MoveOutcome {
         let fm = FileManager.default
         let batch = UUID()
         var moved = 0
         var failed: [(String, String)] = []
         for item in items where item.isSelected {
-            let folder = root.appendingPathComponent(archiveFolder, isDirectory: true).appendingPathComponent(item.kind.folder, isDirectory: true)
+            let folder = root.appendingPathComponent(archiveFolder, isDirectory: true).appendingPathComponent(customFolder ?? item.kind.folder, isDirectory: true)
             let target = Mover.uniqueURL(folder.appendingPathComponent(item.url.lastPathComponent))
             do {
                 try fm.createDirectory(at: folder, withIntermediateDirectories: true)

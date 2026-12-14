@@ -2,6 +2,7 @@ import XCTest
 import AppKit
 import PDFKit
 import AVFoundation
+import CoreImage
 @testable import PetalCore
 
 func makeTempDir() throws -> URL {
@@ -390,5 +391,61 @@ final class MediaTests: XCTestCase {
         let transcript = await Transcriber.transcribe(movie, kind: .video)
         print("VIDEO TRANSCRIPT:", transcript?.text ?? "nil")
         XCTAssertTrue(transcript?.text.lowercased().contains("budget") == true)
+    }
+}
+
+final class PhotoTests: XCTestCase {
+    func scene(_ colors: [NSColor], seed: Int) -> NSImage {
+        let size = CGSize(width: 800, height: 600)
+        let image = NSImage(size: size)
+        image.lockFocus()
+        NSColor.white.setFill()
+        NSRect(origin: .zero, size: size).fill()
+        for (i, color) in colors.enumerated() {
+            color.setFill()
+            let x = CGFloat((i * 137 + seed * 53) % 600), y = CGFloat((i * 89 + seed * 71) % 400)
+            NSBezierPath(rect: NSRect(x: x, y: y, width: 140, height: 120)).fill()
+            NSBezierPath(ovalIn: NSRect(x: 600 - x, y: y + 40, width: 110, height: 110)).fill()
+        }
+        image.unlockFocus()
+        return image
+    }
+
+    func blurred(_ image: NSImage, radius: Double) -> NSImage {
+        let ci = CIImage(data: image.tiffRepresentation!)!
+        let out = ci.clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: ci.extent)
+        let rep = NSCIImageRep(ciImage: out)
+        let result = NSImage(size: rep.size)
+        result.addRepresentation(rep)
+        return result
+    }
+
+    func testNearDuplicatesPickSharpest() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let palette: [NSColor] = [.red, .blue, .orange, .systemGreen, .purple, .black, .systemPink]
+        let base = scene(palette, seed: 1)
+        try writePNG(base, to: dir.appendingPathComponent("IMG_0001.png"))
+        let shifted = NSImage(size: base.size)
+        shifted.lockFocus()
+        NSColor.white.setFill(); NSRect(origin: .zero, size: base.size).fill()
+        base.draw(at: NSPoint(x: 8, y: 5), from: .zero, operation: .sourceOver, fraction: 1)
+        shifted.unlockFocus()
+        try writePNG(blurred(shifted, radius: 1), to: dir.appendingPathComponent("IMG_0002.png"))
+        try writePNG(scene([.systemTeal, .brown, .yellow, .gray], seed: 9), to: dir.appendingPathComponent("IMG_0003.png"))
+
+        let groups = BestShots.scan(root: dir)
+        XCTAssertEqual(groups.count, 1)
+        let group = try XCTUnwrap(groups.first)
+        print("BEST:", group.best.lastPathComponent, group.scores.mapValues { String(format: "%.2f", $0) })
+        XCTAssertEqual(group.best.lastPathComponent, "IMG_0001.png")
+        XCTAssertEqual(group.others.map(\.lastPathComponent), ["IMG_0002.png"])
+
+        let history = History(storeURL: dir.appendingPathComponent("../\(UUID().uuidString).json").standardizedFileURL)
+        let outcome = BestShots.archiveOthers(groups, root: dir, history: history)
+        XCTAssertEqual(outcome.moved, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("IMG_0001.png").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("Old files/Near-duplicates/IMG_0002.png").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("IMG_0003.png").path))
     }
 }
