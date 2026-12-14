@@ -100,17 +100,24 @@ public enum Planner {
             }
         }
 
+        var originals: [String: Int] = [:]
+        for (index, maybe) in items.enumerated() {
+            guard let item = maybe, item.skipReason == nil, let digest = hashes[index] else { continue }
+            if let current = originals[digest], let best = items[current] {
+                if isBetterOriginal(item, than: best) { originals[digest] = index }
+            } else {
+                originals[digest] = index
+            }
+        }
+
         var result: [PlanItem] = []
         for (index, maybe) in items.enumerated() {
             guard var item = maybe else { continue }
-            if item.skipReason == nil, let digest = hashes[index] {
-                if let original = seen[digest] {
-                    item.duplicateOf = original
-                    item.folderPath = "Duplicates"
-                    item.why = "Identical to \(original.lastPathComponent), so it goes to Duplicates. Nothing is deleted."
-                } else {
-                    seen[digest] = item.url
-                }
+            if item.skipReason == nil, let digest = hashes[index], let keep = originals[digest], keep != index, let original = items[keep] {
+                item.duplicateOf = original.url
+                item.folderPath = "Duplicates"
+                item.newName = item.oldName
+                item.why = "Identical to \(original.oldName), so it goes to Duplicates. Nothing is deleted."
             }
             if item.skipReason == nil, settings.yearFolders, item.duplicateOf == nil,
                [.invoice, .receipt, .bill, .bankStatement, .payslip, .taxDocument].contains(item.paper),
@@ -120,6 +127,22 @@ public enum Planner {
             result.append(item)
         }
         return result
+    }
+
+    static let copyMarker = try! NSRegularExpression(pattern: #"(\s\(\d+\)|\scopy(\s\d+)?|\s-\scopy)$"#, options: .caseInsensitive)
+
+    static func looksLikeCopy(_ name: String) -> Bool {
+        let stem = (name as NSString).deletingPathExtension
+        return copyMarker.firstMatch(in: stem, range: NSRange(location: 0, length: (stem as NSString).length)) != nil
+    }
+
+    static func isBetterOriginal(_ candidate: PlanItem, than current: PlanItem) -> Bool {
+        let c = looksLikeCopy(candidate.oldName), k = looksLikeCopy(current.oldName)
+        if c != k { return !c }
+        let cd = (try? candidate.url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantFuture
+        let kd = (try? current.url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantFuture
+        if cd != kd { return cd < kd }
+        return candidate.oldName.count < current.oldName.count
     }
 
     static func yearGuess(from name: String) -> String? {

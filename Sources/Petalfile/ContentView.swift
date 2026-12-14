@@ -53,24 +53,33 @@ struct SortView: View {
                 .padding(8).background(.thinMaterial)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .task { if model.root != nil && model.items.isEmpty { await model.scan() } }
     }
 
     var header: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(model.root?.lastPathComponent ?? "Choose a folder").font(.title2.bold())
-                Text(Namer.intelligenceAvailable ? "Apple Intelligence on" : "Apple Intelligence off, using rules")
-                    .font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.root?.lastPathComponent ?? "Choose a folder").font(.title2.bold()).lineLimit(1)
+                    Text(Namer.intelligenceAvailable ? "Apple Intelligence on" : "Apple Intelligence off, using rules")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Choose folder") { model.chooseFolder() }
+                Button("Rescan") { Task { await model.scan() } }.disabled(model.root == nil || model.scanning)
+                Button("Sort \(model.movable.count) files") { model.sort() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.movable.isEmpty || model.scanning)
             }
-            Spacer()
-            Toggle("Auto-sort", isOn: $model.autoSort).disabled(model.root == nil)
-            Toggle("Only unclear names", isOn: $model.settings.naming.onlyUnclear)
-            Toggle("Date first", isOn: $model.settings.naming.dateAtStart)
-            Button("Choose folder") { model.chooseFolder() }
-            Button("Rescan") { Task { await model.scan() } }.disabled(model.root == nil || model.scanning)
-            Button("Sort \(model.movable.count) files") { model.sort() }
-                .buttonStyle(.borderedProminent)
-                .disabled(model.movable.isEmpty || model.scanning)
+            HStack(spacing: 18) {
+                Toggle("Auto-sort", isOn: $model.autoSort).disabled(model.root == nil)
+                Toggle("Only unclear names", isOn: $model.settings.naming.onlyUnclear)
+                Toggle("Date first", isOn: $model.settings.naming.dateAtStart)
+                Spacer()
+            }
+            .toggleStyle(.checkbox)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding()
     }

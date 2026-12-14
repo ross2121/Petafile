@@ -105,7 +105,29 @@ public enum Namer {
         return Naming(name: final, why: why, paper: facts.paper, usedIntelligence: used)
     }
 
+    static let copyNoise = try! NSRegularExpression(pattern: #"(\s\(\d+\)|\scopy(\s\d+)?|\s-\scopy)+$"#, options: .caseInsensitive)
+
+    static func stripCopyNoise(_ stem: String) -> String {
+        let range = NSRange(location: 0, length: (stem as NSString).length)
+        let cleaned = copyNoise.stringByReplacingMatches(in: stem, range: range, withTemplate: "")
+        return cleaned.isEmpty ? stem : cleaned
+    }
+
+    static func dateInName(_ stem: String) -> Date? {
+        let regex = try! NSRegularExpression(pattern: #"(20\d{2})[-_.](\d{2})[-_.](\d{2})"#)
+        let ns = stem as NSString
+        guard let m = regex.firstMatch(in: stem, range: NSRange(location: 0, length: ns.length)),
+              let y = Int(ns.substring(with: m.range(at: 1))), let mo = Int(ns.substring(with: m.range(at: 2))), let d = Int(ns.substring(with: m.range(at: 3))),
+              (1...12).contains(mo), (1...31).contains(d) else { return nil }
+        return Calendar.current.date(from: DateComponents(year: y, month: mo, day: d))
+    }
+
     static func fallbackName(stem: String, kind: FileKind, date: Date, ext: String, style: NamingStyle) -> String {
+        let dated: Set<FileKind> = [.screenshot, .photo, .image, .recording, .audio, .video]
+        guard dated.contains(kind) else {
+            return sanitize(stripCopyNoise(stem)) + (ext.isEmpty ? "" : ".\(ext)")
+        }
+        let date = dateInName(stem) ?? date
         let label: String
         switch kind {
         case .screenshot: label = "Screenshot"

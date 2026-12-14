@@ -219,3 +219,31 @@ final class QueryDateTests: XCTestCase {
         XCTAssertTrue(days.kinds.contains(.screenshot))
     }
 }
+
+final class NamingPolishTests: XCTestCase {
+    func testOriginalIsKeptNotTheCopy() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for name in ["Setup.dmg", "Setup (1).dmg"] {
+            try Data([7, 7, 7, 7]).write(to: dir.appendingPathComponent(name))
+        }
+        for name in ["Document copy.dmg", "Document.dmg"] {
+            try Data([8, 8, 8, 8]).write(to: dir.appendingPathComponent(name))
+        }
+        try Data([1, 2]).write(to: dir.appendingPathComponent("Other.dmg"))
+        let items = await Planner.plan(root: dir, settings: SortSettings())
+        XCTAssertEqual(items.first { $0.oldName == "Document copy.dmg" }?.folderPath, "Duplicates")
+        XCTAssertEqual(items.first { $0.oldName == "Document.dmg" }?.folderPath, "Installers")
+        XCTAssertNil(items.first { $0.oldName == "Other.dmg" }?.duplicateOf)
+        XCTAssertEqual(items.first { $0.oldName == "Setup (1).dmg" }?.folderPath, "Duplicates")
+        XCTAssertEqual(items.first { $0.oldName == "Setup.dmg" }?.folderPath, "Installers")
+    }
+
+    func testDateKeptFromScreenshotNameAndNoDateOnInstallers() async throws {
+        let style = NamingStyle()
+        let shot = await Namer.name(url: URL(fileURLWithPath: "/x/Screenshot 2026-12-01 at 10.12.44.png"), kind: .screenshot, text: "", fileDate: Date(), style: style)
+        XCTAssertEqual(shot.name, "Screenshot 2026-12-01.png")
+        let dmg = await Namer.name(url: URL(fileURLWithPath: "/x/Setup (1).dmg"), kind: .installer, text: "", fileDate: Date(), style: style)
+        XCTAssertEqual(dmg.name, "Setup.dmg")
+    }
+}
