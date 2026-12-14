@@ -13,6 +13,8 @@ struct ContentView: View {
         } detail: {
             switch model.section {
             case .sort: SortView()
+            case .search: SearchView()
+            case .cleanup: CleanupView()
             case .history: HistoryView()
             }
         }
@@ -43,7 +45,12 @@ struct SortView: View {
             }
             if let banner = model.banner {
                 Divider()
-                Text(banner).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial)
+                HStack {
+                    Text(banner)
+                    Spacer()
+                    if !model.lastAutoSorted.isEmpty { Button("Undo") { model.undoLastAutoSort() } }
+                }
+                .padding(8).background(.thinMaterial)
             }
         }
     }
@@ -56,6 +63,7 @@ struct SortView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
+            Toggle("Auto-sort", isOn: $model.autoSort).disabled(model.root == nil)
             Toggle("Only unclear names", isOn: $model.settings.naming.onlyUnclear)
             Toggle("Date first", isOn: $model.settings.naming.dateAtStart)
             Button("Choose folder") { model.chooseFolder() }
@@ -158,6 +166,106 @@ struct HistoryList: View {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+struct SearchView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search by meaning: “flight to Tokyo”, “pdf bills last month”", text: $model.query)
+                    .textFieldStyle(.plain).font(.title3)
+                    .onSubmit { model.runSearch() }
+                    .onChange(of: model.query) { model.runSearch() }
+                Button("Ask") { model.ask() }.disabled(model.query.isEmpty || model.asking)
+            }
+            .padding()
+            Divider()
+            if model.index.indexing {
+                ProgressView("Reading your files").padding(8)
+            }
+            if model.asking { ProgressView().padding() }
+            if let answer = model.askAnswer {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(answer.answer).font(.body)
+                    ForEach(answer.sources.prefix(3)) { doc in
+                        Button(doc.name) { model.reveal(doc.path) }.buttonStyle(.link)
+                    }
+                }
+                .padding().frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial)
+            }
+            if model.hits.isEmpty {
+                ContentUnavailableView(model.query.isEmpty ? "Search your files" : "No matches", systemImage: "magnifyingglass",
+                                       description: Text(model.root == nil ? "Choose a folder on the Sort page first." : "\(model.index.docs.count) files indexed."))
+            } else {
+                List(model.hits) { hit in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(hit.doc.name).font(.body.weight(.medium))
+                            Text(URL(fileURLWithPath: hit.doc.path).deletingLastPathComponent().path)
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                        }
+                        Spacer()
+                        Button("Show in Finder") { model.reveal(hit.doc.path) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct CleanupView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text("Clean Up").font(.title2.bold())
+                    Text("Files are moved to “Old files”, never deleted.").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Scan") { model.scanCleanup() }.disabled(model.root == nil)
+                Button("Move \(model.cleanup.filter(\.isSelected).count) aside") { model.archiveCleanup() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.cleanup.filter(\.isSelected).isEmpty)
+            }
+            .padding()
+            Divider()
+            if !model.cleanupScanned {
+                ContentUnavailableView("Make room to breathe", systemImage: "sparkles", description: Text("Scan for installed installers, old screenshots, large and untouched files."))
+            } else if model.cleanup.isEmpty {
+                ContentUnavailableView("Nothing to clear", systemImage: "checkmark.seal")
+            } else {
+                List {
+                    ForEach(CleanupKind.allCases, id: \.self) { kind in
+                        let group = model.cleanup.indices.filter { model.cleanup[$0].kind == kind }
+                        if !group.isEmpty {
+                            SwiftUI.Section(kind.rawValue) {
+                                ForEach(group, id: \.self) { index in
+                                    HStack {
+                                        Toggle("", isOn: $model.cleanup[index].isSelected).labelsHidden()
+                                        VStack(alignment: .leading) {
+                                            Text(model.cleanup[index].url.lastPathComponent)
+                                            Text(model.cleanup[index].reason).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Text(ByteCountFormatter.string(fromByteCount: model.cleanup[index].size, countStyle: .file)).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let banner = model.banner {
+                Divider()
+                Text(banner).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial)
             }
         }
     }

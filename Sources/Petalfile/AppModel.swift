@@ -1,9 +1,12 @@
 import SwiftUI
 import AppKit
 import PetalCore
+import UserNotifications
 
 enum Section: String, CaseIterable, Identifiable {
     case sort = "Sort"
+    case search = "Search"
+    case cleanup = "Clean Up"
     case history = "History"
 
     var id: String { rawValue }
@@ -11,6 +14,8 @@ enum Section: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .sort: return "leaf"
+        case .search: return "magnifyingglass"
+        case .cleanup: return "sparkles"
         case .history: return "clock.arrow.circlepath"
         }
     }
@@ -27,7 +32,19 @@ final class AppModel: ObservableObject {
         didSet { saveSettings() }
     }
     @Published var banner: String?
+    @Published var autoSort: Bool {
+        didSet { UserDefaults.standard.set(autoSort, forKey: "autoSort"); configureAutoSort() }
+    }
+    @Published var lastAutoSorted: [HistoryEntry] = []
+    @Published var query = ""
+    @Published var hits: [SearchHit] = []
+    @Published var askAnswer: AskResult?
+    @Published var asking = false
+    @Published var cleanup: [CleanupItem] = []
+    @Published var cleanupScanned = false
     let history = History()
+    let index = SearchIndex()
+    private var sorter: AutoSorter?
 
     init() {
         if let data = UserDefaults.standard.data(forKey: "settings"),
@@ -36,7 +53,72 @@ final class AppModel: ObservableObject {
         } else {
             settings = SortSettings()
         }
+        autoSort = UserDefaults.standard.bool(forKey: "autoSort")
         if let path = UserDefaults.standard.string(forKey: "root") { root = URL(fileURLWithPath: path) }
+        configureAutoSort()
+    }
+
+    func configureAutoSort() {
+        sorter?.stop()
+        sorter = nil
+        guard autoSort, let root else { return }
+        let sorter = AutoSorter(root: root, settings: settings, history: history)
+        sorter.onSorted = { [weak self] entries in
+            Task { @MainActor in self?.didAutoSort(entries) }
+        }
+        sorter.start()
+        self.sorter = sorter
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    func didAutoSort(_ entries: [HistoryEntry]) {
+        lastAutoSorted = entries
+        banner = "Auto-sorted \(entries.count) new file\(entries.count == 1 ? "" : "s")."
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Petalfile sorted \(entries.count) file\(entries.count == 1 ? "" : "s")"
+        content.body = entries.prefix(3).map { URL(fileURLWithPath: $0.newPath).lastPathComponent }.joined(separator: "\n")
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        Task { await scan() }
+    }
+
+    func undoLastAutoSort() {
+        for entry in lastAutoSorted.reversed() { Mover.undo(entry, history: history) }
+        lastAutoSorted = []
+        banner = "Put the last auto-sorted files back."
+        Task { await scan() }
+    }
+
+    func runSearch() {
+        askAnswer = nil
+        hits = query.trimmingCharacters(in: .whitespaces).isEmpty ? [] : index.search(query)
+    }
+
+    func ask() {
+        guard !query.isEmpty else { return }
+        asking = true
+        Task {
+            askAnswer = await Ask.answer(query, index: index)
+            asking = false
+        }
+    }
+
+    func reindex() {
+        guard let root else { return }
+        Task { await index.update(root: root) }
+    }
+
+    func scanCleanup() {
+        guard let root else { return }
+        cleanup = Cleanup.scan(root: root)
+        cleanupScanned = true
+    }
+
+    func archiveCleanup() {
+        guard let root else { return }
+        let outcome = Cleanup.archive(cleanup, root: root, history: history)
+        banner = "Moved \(outcome.moved) files to “\(Cleanup.archiveFolder)”. Nothing was deleted."
+        scanCleanup()
     }
 
     func saveSettings() {
@@ -53,7 +135,9 @@ final class AppModel: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         root = url
         UserDefaults.standard.set(url.path, forKey: "root")
+        configureAutoSort()
         Task { await scan() }
+        reindex()
     }
 
     func scan() async {
@@ -66,6 +150,7 @@ final class AppModel: ObservableObject {
         }
         items = result
         scanning = false
+        reindex()
     }
 
     var movable: [PlanItem] { items.filter { $0.isSelected && $0.skipReason == nil } }
