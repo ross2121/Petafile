@@ -24,7 +24,7 @@ struct CommandBar: View {
     var items: [BarItem] {
         var out: [BarItem] = []
         let trimmed = text.trimmingCharacters(in: .whitespaces)
-        if Commands.looksLikeCommand(trimmed) { out.append(.command(trimmed)) }
+        if Commands.looksLikeCommand(trimmed) || Bundles.parseRequest(trimmed) != nil { out.append(.command(trimmed)) }
         let lower = trimmed.lowercased()
         for section in Section.allCases where lower.isEmpty || section.rawValue.lowercased().hasPrefix(lower) || "go to \(section.rawValue.lowercased())".hasPrefix(lower) {
             out.append(.nav(section))
@@ -82,7 +82,7 @@ struct CommandBar: View {
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 }
             case .command(let command):
-                Label("Preview command: \(command)", systemImage: "wand.and.stars")
+                Label("\(Bundles.parseRequest(command) != nil ? "Run" : "Preview") command: \(command)", systemImage: "wand.and.stars")
             }
             Spacer()
             if active { Text("↩").foregroundStyle(.secondary) }

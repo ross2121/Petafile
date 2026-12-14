@@ -16,6 +16,7 @@ struct ContentView: View {
             case .browse: BrowseView(index: model.index)
             case .search: SearchView()
             case .cleanup: CleanupView()
+            case .collections: CollectionsView()
             case .rules: RulesView()
             case .history: HistoryView()
             }
@@ -76,6 +77,7 @@ struct SortView: View {
                     Spacer()
                     if !model.lastAutoSorted.isEmpty { Button("Undo") { model.undoLastAutoSort() } }
                     if model.lastCommandBatch != nil { Button("Undo command") { model.undoLastCommand() } }
+                    if let bundle = model.lastBundle { Button("Show zip") { model.reveal(bundle.path); model.lastBundle = nil } }
                 }
                 .padding(8).background(.thinMaterial)
             }
@@ -345,6 +347,12 @@ struct RulesView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Rules in plain words").font(.title2.bold())
+                Picker("Financial year starts in", selection: $model.settings.fiscalStartMonth) {
+                    ForEach(1...12, id: \.self) { month in
+                        Text(month == 1 ? "January (calendar year)" : Calendar.current.monthSymbols[month - 1]).tag(month)
+                    }
+                }
+                .frame(width: 340)
                 HStack {
                     TextField("Bank statements go in Finance, by year.", text: $model.ruleDraft)
                         .textFieldStyle(.roundedBorder)

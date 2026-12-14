@@ -8,6 +8,7 @@ enum Section: String, CaseIterable, Identifiable {
     case browse = "Browse"
     case search = "Search"
     case cleanup = "Clean Up"
+    case collections = "Collections"
     case rules = "Rules"
     case history = "History"
 
@@ -19,6 +20,7 @@ enum Section: String, CaseIterable, Identifiable {
         case .browse: return "folder"
         case .search: return "magnifyingglass"
         case .cleanup: return "sparkles"
+        case .collections: return "rectangle.stack"
         case .rules: return "text.badge.checkmark"
         case .history: return "clock.arrow.circlepath"
         }
@@ -54,6 +56,10 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(Array(enabledSources), forKey: "sources"); configureAutoSort() }
     }
     private var extraSorters: [AutoSorter] = []
+    @Published var trips: [DocCollection] = []
+    @Published var studies: [DocCollection] = []
+    @Published var memories: [DocCollection] = []
+    @Published var lastBundle: URL?
     @Published var lastCommandBatch: UUID?
     @Published var showCommandBar = false
     @Published var pendingCommand: CommandPlan?
@@ -201,7 +207,34 @@ final class AppModel: ObservableObject {
 
     func reindex() {
         guard let root else { return }
-        Task { await index.update(root: root) }
+        Task {
+            await index.update(root: root)
+            await refreshCollections()
+        }
+    }
+
+    func refreshCollections() async {
+        let docs = Array(index.docs.values)
+        trips = Collections.trips(from: docs)
+        studies = Collections.studies(from: docs)
+        let base = Collections.memories(from: docs)
+        let titles = await Collections.memoryTitles(for: base)
+        memories = Collections.memories(from: docs, titles: titles)
+    }
+
+    func gather(_ collection: DocCollection) {
+        guard let root else { return }
+        pendingCommand = Collections.plan(collection, root: root)
+    }
+
+    func bundleReceipts(label: String, range: ClosedRange<Date>?, includeInvoices: Bool) {
+        guard let root else { return }
+        if let result = Bundles.receipts(index: index, root: root, range: range, label: label, includeInvoices: includeInvoices) {
+            lastBundle = result.url
+            banner = "Zipped \(result.count) \(includeInvoices ? "receipts and invoices" : "receipts") into \(result.url.lastPathComponent). Your originals are untouched."
+        } else {
+            banner = "No \(includeInvoices ? "receipts or invoices" : "receipts") found for \(label)."
+        }
     }
 
     func scanCleanup() {
@@ -235,6 +268,16 @@ final class AppModel: ObservableObject {
     }
 
     func prepare(command text: String) {
+        if let root, Bundles.parseRequest(text) != nil {
+            showCommandBar = false
+            if let result = Bundles.run(text, index: index, root: root, fiscalStartMonth: settings.fiscalStartMonth) {
+                lastBundle = result.url
+                banner = "Zipped \(result.count) files into \(result.url.lastPathComponent). Your originals are untouched."
+            } else {
+                banner = "I could not find receipts or invoices for that. Try “bundle this month's receipts”."
+            }
+            return
+        }
         guard let root, let plan = Commands.plan(text, index: index, root: root) else {
             banner = "I could not work out which files you mean."
             return
