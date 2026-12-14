@@ -81,7 +81,12 @@ public final class SearchIndex: ObservableObject {
         indexing = true
         let existing = docs
         let urls = Self.files(in: root)
-        var next = existing.filter { entry in urls.contains { $0.path == entry.key } || !entry.key.hasPrefix(root.path) }
+        let present = Set(urls.map(\.path))
+        let resolvedRoot = root.resolvingSymlinksInPath().path
+        let spellings = Set([root.path, resolvedRoot, "/private" + resolvedRoot, resolvedRoot.hasPrefix("/private") ? String(resolvedRoot.dropFirst(8)) : resolvedRoot])
+        var next = existing.filter { entry in
+            present.contains(entry.key) || !spellings.contains { entry.key.hasPrefix($0 + "/") }
+        }
         let fresh = await withTaskGroup(of: IndexedDoc?.self) { group -> [IndexedDoc] in
             var queue = urls.makeIterator()
             var out: [IndexedDoc] = []
@@ -107,7 +112,7 @@ public final class SearchIndex: ObservableObject {
     }
 
     static func files(in root: URL) -> [URL] {
-        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
+        guard let enumerator = FileManager.default.enumerator(at: root.resolvingSymlinksInPath(), includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
         var urls: [URL] = []
         for case let url as URL in enumerator {
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])

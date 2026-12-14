@@ -66,9 +66,10 @@ struct BrowseView: View {
     }
 
     func relative(_ path: String) -> String {
-        guard let root = model.root?.path, path.hasPrefix(root) else { return path }
-        return String(URL(fileURLWithPath: path).deletingLastPathComponent().path.dropFirst(root.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty
-            ? String(localized: "Top level") : String(URL(fileURLWithPath: path).deletingLastPathComponent().path.dropFirst(root.count + 1))
+        let parent = URL(fileURLWithPath: path).deletingLastPathComponent().resolvingSymlinksInPath().path
+        guard let root = model.root?.resolvingSymlinksInPath().path, parent.hasPrefix(root) else { return parent }
+        let rel = String(parent.dropFirst(root.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return rel.isEmpty ? String(localized: "Top level") : rel
     }
 }
 

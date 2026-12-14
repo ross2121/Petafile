@@ -932,3 +932,35 @@ final class FocusGuardTests: XCTestCase {
         XCTAssertFalse(FocusMonitor.isFocused)
     }
 }
+
+final class StaleDetectionTests: XCTestCase {
+    func testFileReadByTheAppIsStillStaleByItsModificationDate() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let shot = dir.appendingPathComponent("Screenshot 2026-08-01 at 10.00.00.png")
+        try Data(count: 50).write(to: shot)
+        let now = Int(Date().timeIntervalSince1970)
+        let old = now - 135 * 86_400
+        var times = [timeval(tv_sec: now, tv_usec: 0), timeval(tv_sec: old, tv_usec: 0)]
+        utimes(shot.path, &times)
+        var thresholds = CleanupThresholds()
+        thresholds.applicationsDirs = []
+        let items = Cleanup.scan(root: dir, thresholds: thresholds)
+        XCTAssertEqual(items.first?.kind, .oldScreenshot)
+    }
+
+    func testIndexPrunesDeletedFilesWhenRootIsASymlink() async throws {
+        let real = try makeTempDir(); let store = try makeTempDir()
+        let link = FileManager.default.temporaryDirectory.appendingPathComponent("link-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: real); try? FileManager.default.removeItem(at: store); try? FileManager.default.removeItem(at: link) }
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        try "alpha notes about gardening plans and tools".write(to: real.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+        try "beta notes about gardening tools and soil".write(to: real.appendingPathComponent("b.txt"), atomically: true, encoding: .utf8)
+        let index = SearchIndex(storeURL: store.appendingPathComponent("i.json"))
+        await index.update(root: link)
+        XCTAssertEqual(index.docs.count, 2)
+        try FileManager.default.removeItem(at: real.appendingPathComponent("b.txt"))
+        await index.update(root: link)
+        XCTAssertEqual(index.docs.count, 1)
+    }
+}

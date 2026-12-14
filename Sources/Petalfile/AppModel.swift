@@ -63,6 +63,7 @@ final class AppModel: ObservableObject {
     @Published var lastBundle: URL?
     @Published var lastCommandBatch: UUID?
     @Published var showCommandBar = false
+    @Published var barPrefill: String?
     @Published var pendingCommand: CommandPlan?
     @Published var summaryTarget: URL?
     @Published var ruleDraft = ""
@@ -81,12 +82,11 @@ final class AppModel: ObservableObject {
         }
         autoSort = UserDefaults.standard.bool(forKey: "autoSort")
         enabledSources = Set(UserDefaults.standard.stringArray(forKey: "sources") ?? [])
-        Occasions.provider = SystemOccasions()
+        Occasions.provider = Prefs.occasionsOn ? SystemOccasions() : nil
         cards = CameraImport.cards()
         if let path = UserDefaults.standard.string(forKey: "root") { root = URL(fileURLWithPath: path) }
         configureAutoSort()
         AppModel.shared = self
-        Task { await FocusMonitor.requestAccess() }
     }
 
     var draftRule: SortRule? { RuleParser.parse(ruleDraft) }
@@ -277,6 +277,47 @@ final class AppModel: ObservableObject {
                 self.banner = String(localized: "Imported \(result.copied) from \(card.lastPathComponent), \(result.skipped) already there.")
                 self.notify(title: String(localized: "Camera import done"), body: String(localized: "\(result.copied) new files copied."))
             }
+        }
+    }
+
+    func snapshotWindows(tag: String) {
+        let dir = URL(fileURLWithPath: "/tmp/petal-snap", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (i, window) in NSApp.windows.enumerated() where window.isVisible && window.frame.width > 200 {
+            guard let view = window.contentView?.superview ?? window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("\(tag)-\(i).png"))
+        }
+    }
+
+    func snapshotSettings() {
+        let host = NSHostingView(rootView: SettingsView())
+        host.frame = NSRect(x: 0, y: 0, width: 500, height: 640)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let dir = URL(fileURLWithPath: "/tmp/petal-snap", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings.png"))
+    }
+
+    func runTour() {
+        let steps: [() -> Void] = [
+            { self.section = .sort },
+            { self.section = .browse },
+            { self.section = .search; self.query = "flight to Tokyo"; self.runSearch() },
+            { self.section = .cleanup; self.scanCleanup() },
+            { self.section = .collections },
+            { self.section = .rules; self.ruleDraft = "Bank statements go in Finance, by year." },
+            { self.section = .history },
+            { self.section = .sort; self.barPrefill = "move last month's receipts to Taxes"; self.showCommandBar = true },
+            { self.showCommandBar = false; self.snapshotSettings() },
+        ]
+        for (i, step) in steps.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 6) { step() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 6 + 4.5) { self.snapshotWindows(tag: "step\(i)") }
         }
     }
 

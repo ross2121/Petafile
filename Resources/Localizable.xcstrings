@@ -2776,6 +2776,35 @@
         }
       }
     },
+    "Name photos after Calendar and Contacts events": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos nach Ereignissen aus Kalender und Kontakten benennen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poner a las fotos el nombre de eventos del Calendario y Contactos"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोटो को कैलेंडर और संपर्कों की घटनाओं के नाम दें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写真にカレンダーと連絡先の予定名を付ける"
+          }
+        }
+      }
+    },
     "No files yet": {
       "extractionState": "manual",
       "localizations": {
@@ -3298,6 +3327,35 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोटो"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写真"
           }
         }
       }

@@ -341,6 +341,7 @@ struct CleanupView: View {
                 Text(banner).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import CoreServices
 
 public enum CleanupKind: String, Codable, CaseIterable {
     case installer = "Installers already installed"
@@ -51,7 +52,7 @@ public enum Cleanup {
 
     public static func scan(root: URL, now: Date = Date(), thresholds: CleanupThresholds = CleanupThresholds()) -> [CleanupItem] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentAccessDateKey, .contentModificationDateKey]
-        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
+        guard let enumerator = FileManager.default.enumerator(at: root.resolvingSymlinksInPath(), includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
         let apps = installedAppNames(thresholds.applicationsDirs).map(normalized)
         var items: [CleanupItem] = []
         let day: TimeInterval = 86_400
@@ -63,8 +64,8 @@ public enum Cleanup {
             }
             let size = Int64(values.fileSize ?? 0)
             let modified = values.contentModificationDate ?? now
-            let accessed = values.contentAccessDate ?? modified
-            let lastUsed = max(modified, accessed)
+            let spotlightUsed = MDItemCreateWithURL(nil, url as CFURL).flatMap { MDItemCopyAttribute($0, kMDItemLastUsedDate) as? Date }
+            let lastUsed = max(modified, spotlightUsed ?? .distantPast)
             let age = now.timeIntervalSince(lastUsed)
             let kind = FileKind.detect(url)
 

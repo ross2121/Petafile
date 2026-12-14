@@ -13,12 +13,13 @@ enum Prefs {
     static var notchOn: Bool { bool("notchOn", default: true) }
     static var privateNotch: Bool { bool("privateNotch", default: true) }
     static var southern: Bool { bool("southern", default: false) }
+    static var occasionsOn: Bool { bool("occasionsOn", default: false) }
     static var textSizeIndex: Int { defaults.object(forKey: "textSize") as? Int ?? 1 }
     static var iconStyle: IconStyle { IconStyle(rawValue: defaults.string(forKey: "iconStyle") ?? "") ?? .standard }
 
     static var quiet: QuietPolicy {
         var policy = QuietPolicy()
-        policy.quietDuringFocus = bool("quietFocus", default: true)
+        policy.quietDuringFocus = bool("quietFocus", default: false)
         policy.quietHoursEnabled = bool("quietHoursOn", default: false)
         policy.quietFromHour = defaults.object(forKey: "quietFrom") as? Int ?? 22
         policy.quietToHour = defaults.object(forKey: "quietTo") as? Int ?? 7
@@ -35,7 +36,8 @@ struct SettingsView: View {
     @AppStorage("soundsOn") private var soundsOn = false
     @AppStorage("notchOn") private var notchOn = true
     @AppStorage("privateNotch") private var privateNotch = true
-    @AppStorage("quietFocus") private var quietFocus = true
+    @AppStorage("quietFocus") private var quietFocus = false
+    @AppStorage("occasionsOn") private var occasionsOn = false
     @AppStorage("quietHoursOn") private var quietHoursOn = false
     @AppStorage("quietFrom") private var quietFrom = 22
     @AppStorage("quietTo") private var quietTo = 7
@@ -56,11 +58,23 @@ struct SettingsView: View {
                 .onChange(of: iconStyle) { applyIconStyle() }
                 Toggle("Southern hemisphere seasons", isOn: $southern)
             }
+            SwiftUI.Section("Photos") {
+                Toggle("Name photos after Calendar and Contacts events", isOn: $occasionsOn)
+                    .onChange(of: occasionsOn) {
+                        if occasionsOn {
+                            Occasions.provider = SystemOccasions()
+                            Task { await SystemOccasions.requestAccess() }
+                        } else {
+                            Occasions.provider = nil
+                        }
+                    }
+            }
             SwiftUI.Section("When files are sorted") {
                 Toggle("Show a note at the notch", isOn: $notchOn)
                 Toggle("Hide file names from screen recordings", isOn: $privateNotch).disabled(!notchOn)
                 Toggle("Soft water-drop sound", isOn: $soundsOn)
                 Toggle("Stay quiet during Focus", isOn: $quietFocus)
+                    .onChange(of: quietFocus) { if quietFocus { Task { await FocusMonitor.requestAccess() } } }
                 Toggle("Quiet hours", isOn: $quietHoursOn)
                 if quietHoursOn {
                     HStack {

@@ -181,6 +181,8 @@ T("Southern hemisphere seasons", "Estaciones del hemisferio sur", "Jahreszeiten 
 T("When files are sorted", "Cuando se ordenan archivos", "Wenn Dateien sortiert werden", "ファイルを整理したとき", "जब फ़ाइलें छाँटी जाएँ")
 T("Show a note at the notch", "Mostrar una nota en el notch", "Hinweis an der Notch anzeigen", "ノッチに通知を表示", "नॉच पर एक नोट दिखाएँ")
 T("Hide file names from screen recordings", "Ocultar nombres de archivo en las grabaciones de pantalla", "Dateinamen in Bildschirmaufnahmen ausblenden", "画面収録でファイル名を隠す", "स्क्रीन रिकॉर्डिंग में फ़ाइल नाम छिपाएँ")
+T("Photos", "Fotos", "Fotos", "写真", "फ़ोटो")
+T("Name photos after Calendar and Contacts events", "Poner a las fotos el nombre de eventos del Calendario y Contactos", "Fotos nach Ereignissen aus Kalender und Kontakten benennen", "写真にカレンダーと連絡先の予定名を付ける", "फ़ोटो को कैलेंडर और संपर्कों की घटनाओं के नाम दें")
 T("Soft water-drop sound", "Suave sonido de gota de agua", "Sanftes Wassertropfen-Geräusch", "やさしい水滴の音", "हल्की पानी की बूँद की आवाज़")
 T("Stay quiet during Focus", "Silencio durante un modo de concentración", "Bei Fokus still bleiben", "集中モード中は静かにする", "फ़ोकस के दौरान शांत रहें")
 T("Quiet hours", "Horas de silencio", "Ruhezeiten", "静かな時間帯", "शांत समय")

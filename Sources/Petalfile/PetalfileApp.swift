@@ -33,8 +33,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NotchPanel.shared.show(title: String(localized: "Petalfile sorted \(3) files"), detail: "ANA Boarding pass 2026-11-02.pdf\nWestern Power Distribution Bill $62.40", undoTitle: String(localized: "Undo"), onUndo: {}, hideFromCapture: !capture)
             }
         }
+        if args.contains("--tour") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                AppModel.shared?.runTour()
+            }
+        }
         NSApp.servicesProvider = provider
-        AppModel.shared?.requestSystemAccess()
         NSUpdateDynamicServices()
     }
 }

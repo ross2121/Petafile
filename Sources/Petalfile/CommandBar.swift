@@ -63,7 +63,7 @@ struct CommandBar: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(.quaternary))
         .shadow(radius: 24)
-        .onAppear { focused = true }
+        .onAppear { focused = true; if let prefill = model.barPrefill { text = prefill; model.barPrefill = nil } }
         .onKeyPress(.downArrow) { selected = min(selected + 1, max(items.count - 1, 0)); return .handled }
         .onKeyPress(.upArrow) { selected = max(selected - 1, 0); return .handled }
         .onKeyPress(.escape) { model.showCommandBar = false; return .handled }
