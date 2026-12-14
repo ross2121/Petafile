@@ -15,6 +15,7 @@ struct ContentView: View {
             case .sort: SortView()
             case .search: SearchView()
             case .cleanup: CleanupView()
+            case .rules: RulesView()
             case .history: HistoryView()
             }
         }
@@ -277,5 +278,65 @@ struct CleanupView: View {
                 Text(banner).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial)
             }
         }
+    }
+}
+
+struct RulesView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Rules in plain words").font(.title2.bold())
+                HStack {
+                    TextField("Bank statements go in Finance, by year.", text: $model.ruleDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { model.addRule() }
+                    Button("Add rule") { model.addRule() }.buttonStyle(.borderedProminent).disabled(model.ruleDraft.isEmpty)
+                }
+                if let draft = model.draftRule {
+                    Label("Understood: \(describe(draft))", systemImage: "checkmark.circle").font(.caption).foregroundStyle(.green)
+                } else if let error = model.ruleError, !model.ruleDraft.isEmpty {
+                    Label(error, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.orange)
+                }
+            }
+            .padding()
+            Divider()
+            List {
+                SwiftUI.Section("Your rules") {
+                    if model.settings.rules.isEmpty { Text("None yet.").foregroundStyle(.secondary) }
+                    ForEach($model.settings.rules) { $rule in
+                        HStack {
+                            Toggle("", isOn: $rule.enabled).labelsHidden()
+                            VStack(alignment: .leading) {
+                                Text(rule.text)
+                                Text(describe(rule)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(role: .destructive) { model.removeRule(rule.id) } label: { Image(systemName: "trash") }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                SwiftUI.Section("Learned from your moves") {
+                    if model.settings.learned.isEmpty { Text("Move a sorted file somewhere else and it will remember.").foregroundStyle(.secondary) }
+                    ForEach(model.settings.learned) { learned in
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text("\(learned.paper == .unknown ? learned.kind.rawValue : learned.paper.label) → \(learned.folder)")
+                                Text("From moving \(learned.example)").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Forget") { model.forget(learned.id) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func describe(_ rule: SortRule) -> String {
+        var what = rule.match.papers.map { $0.label.lowercased() } + rule.match.kinds.map(\.rawValue)
+        what += rule.match.keywords.map { "“\($0)”" } + rule.match.senders.map { "from \($0)" }
+        return "\(what.joined(separator: ", ")) → \(rule.folder)\(rule.byYear ? " / year" : "")"
     }
 }

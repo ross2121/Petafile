@@ -17,6 +17,20 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSServices</key><array>
+<dict>
+<key>NSMenuItem</key><dict><key>default</key><string>Sort with Petalfile</string></dict>
+<key>NSMessage</key><string>sortFiles</string>
+<key>NSPortName</key><string>Petalfile</string>
+<key>NSSendFileTypes</key><array><string>public.item</string></array>
+</dict>
+<dict>
+<key>NSMenuItem</key><dict><key>default</key><string>Rename with Petalfile</string></dict>
+<key>NSMessage</key><string>renameFiles</string>
+<key>NSPortName</key><string>Petalfile</string>
+<key>NSSendFileTypes</key><array><string>public.item</string></array>
+</dict>
+</array>
 <key>NSDesktopFolderUsageDescription</key><string>Petalfile reads and sorts files in folders you choose.</string>
 <key>NSDownloadsFolderUsageDescription</key><string>Petalfile reads and sorts files in folders you choose.</string>
 </dict></plist>

@@ -7,6 +7,7 @@ enum Section: String, CaseIterable, Identifiable {
     case sort = "Sort"
     case search = "Search"
     case cleanup = "Clean Up"
+    case rules = "Rules"
     case history = "History"
 
     var id: String { rawValue }
@@ -16,6 +17,7 @@ enum Section: String, CaseIterable, Identifiable {
         case .sort: return "leaf"
         case .search: return "magnifyingglass"
         case .cleanup: return "sparkles"
+        case .rules: return "text.badge.checkmark"
         case .history: return "clock.arrow.circlepath"
         }
     }
@@ -42,7 +44,10 @@ final class AppModel: ObservableObject {
     @Published var asking = false
     @Published var cleanup: [CleanupItem] = []
     @Published var cleanupScanned = false
+    @Published var ruleDraft = ""
+    @Published var ruleError: String?
     let history = History()
+    static var shared: AppModel?
     let index = SearchIndex()
     private var sorter: AutoSorter?
 
@@ -56,6 +61,72 @@ final class AppModel: ObservableObject {
         autoSort = UserDefaults.standard.bool(forKey: "autoSort")
         if let path = UserDefaults.standard.string(forKey: "root") { root = URL(fileURLWithPath: path) }
         configureAutoSort()
+        AppModel.shared = self
+    }
+
+    var draftRule: SortRule? { RuleParser.parse(ruleDraft) }
+
+    func addRule() {
+        guard let rule = RuleParser.parse(ruleDraft) else {
+            ruleError = "Try: “Bank statements go in Finance, by year.”"
+            return
+        }
+        settings.rules.append(rule)
+        ruleDraft = ""
+        ruleError = nil
+        configureAutoSort()
+        Task { await scan() }
+    }
+
+    func removeRule(_ id: UUID) {
+        settings.rules.removeAll { $0.id == id }
+        configureAutoSort()
+        Task { await scan() }
+    }
+
+    func forget(_ id: UUID) {
+        settings.learned.removeAll { $0.id == id }
+        Task { await scan() }
+    }
+
+    func learnFromMoves() {
+        guard let root else { return }
+        let found = Learner.detect(history: history, root: root, known: settings.learned)
+        if !found.isEmpty { settings.learned += found }
+    }
+
+    func runService(urls: [URL], rename: Bool) async {
+        guard !urls.isEmpty else { return }
+        var serviceSettings = settings
+        if rename { serviceSettings.naming.onlyUnclear = false }
+        var moved = 0
+        for url in urls {
+            var isDir: ObjCBool = false
+            FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
+            let folderMode = isDir.boolValue && !Planner.isProject(url) && url.pathExtension != "app"
+            let base = folderMode ? url : url.deletingLastPathComponent()
+            var plan = folderMode
+                ? await Planner.plan(root: url, settings: serviceSettings)
+                : await Planner.plan(urls: [url], settings: serviceSettings)
+            if rename {
+                for index in plan.indices {
+                    plan[index].folderPath = ""
+                    plan[index].duplicateOf = nil
+                }
+            }
+            moved += Mover.apply(plan, root: base, history: history).moved
+        }
+        banner = rename ? "Renamed \(moved) files." : "Sorted \(moved) files."
+        notify(title: rename ? "Petalfile renamed \(moved) files" : "Petalfile sorted \(moved) files", body: "Undo from History.")
+        await scan()
+    }
+
+    func notify(title: String, body: String) {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
     func configureAutoSort() {
@@ -145,6 +216,7 @@ final class AppModel: ObservableObject {
         scanning = true
         banner = nil
         progress = (0, 0)
+        learnFromMoves()
         let result = await Planner.plan(root: root, settings: settings) { done, total in
             Task { @MainActor in self.progress = (done, total) }
         }
