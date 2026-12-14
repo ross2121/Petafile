@@ -175,7 +175,8 @@ public enum Planner {
             return PlanItem(url: url, kind: .other, paper: .unknown, newName: url.lastPathComponent, folderPath: "", why: "Not readable.", isSelected: false, skipReason: "Not readable.")
         }
         let kind = FileKind.detect(url)
-        let date = values?.creationDate ?? values?.contentModificationDate ?? Date()
+        var date = values?.creationDate ?? values?.contentModificationDate ?? Date()
+        if kind == .photo || kind == .image, let taken = PhotoDates.taken(url) { date = taken }
         let text = kind.isReadable ? await Reader.read(url, kind: kind) : ""
         let naming = await Namer.name(url: url, kind: kind, text: text, fileDate: date, style: settings.naming)
         let paper = naming.paper

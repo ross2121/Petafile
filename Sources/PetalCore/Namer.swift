@@ -5,7 +5,7 @@ import FoundationModels
 struct PaperFacts {
     @Guide(description: "The organisation, shop or person the document is from, as printed. Empty if unknown.")
     var sender: String
-    @Guide(description: "A short title for what the document is, two to five words, no dates or amounts.")
+    @Guide(description: "A short title for what this is, two to five words, no dates or amounts. Name the specific subject, such as a place, person, company or topic, whenever the text mentions one.")
     var title: String
 }
 
@@ -67,6 +67,11 @@ public enum Namer {
         }
 
         guard hasText else {
+            if kind == .photo || kind == .image, let occasion = await Occasions.title(for: fileDate) {
+                let body = sanitize(occasion)
+                let full = style.dateAtStart ? "\(dateString(fileDate)) \(body)" : "\(body) \(dateString(fileDate))"
+                return Naming(name: sanitize(full) + (ext.isEmpty ? "" : ".\(ext)"), why: "Taken on the day of “\(occasion)” in your Calendar or Contacts.", paper: facts.paper, usedIntelligence: false)
+            }
             return Naming(name: fallbackName(stem: stem, kind: kind, date: fileDate, ext: ext, style: style), why: "Nothing readable inside, so the name comes from the file's kind and date.", paper: facts.paper, usedIntelligence: false)
         }
 
@@ -125,10 +130,14 @@ public enum Namer {
     }
 
     static func spokenTitle(_ text: String) -> String {
-        let firstSentence = text.split(whereSeparator: { ".!?\n".contains($0) }).first.map(String.init) ?? text
-        let words = firstSentence.split(separator: " ").prefix(5).map { word -> String in
-            let w = String(word).trimmingCharacters(in: .punctuationCharacters)
-            return w.prefix(1).uppercased() + w.dropFirst()
+        let sentences = text.split(whereSeparator: { ".!?\n".contains($0) })
+        var words: [String] = []
+        for sentence in sentences {
+            for word in sentence.split(separator: " ") where words.count < 5 {
+                let w = String(word).trimmingCharacters(in: .punctuationCharacters)
+                if !w.isEmpty { words.append(w.prefix(1).uppercased() + w.dropFirst()) }
+            }
+            if words.count >= 3 { break }
         }
         return words.joined(separator: " ")
     }

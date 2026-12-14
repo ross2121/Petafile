@@ -196,6 +196,14 @@ final class Phase2Tests: XCTestCase {
     }
 }
 
+final class SpokenTitleTests: XCTestCase {
+    func testShortFirstSentenceExtendsIntoNext() {
+        XCTAssertEqual(Namer.spokenTitle("Backing list. For Tokyo. Passport and charger."), "Backing List For Tokyo")
+        XCTAssertEqual(Namer.spokenTitle("Packing list for Tokyo. Passport, charger."), "Packing List For Tokyo")
+        XCTAssertEqual(Namer.spokenTitle("Call the plumber about the leak in the kitchen tomorrow morning."), "Call The Plumber About The")
+    }
+}
+
 final class QueryDateTests: XCTestCase {
     func testRelativeRanges() {
         let cal = Calendar.current
@@ -367,8 +375,9 @@ final class MediaTests: XCTestCase {
         let item = try XCTUnwrap(items.first)
         print("RECORDING →", item.newName, "|", item.folderPath)
         XCTAssertEqual(item.folderPath, "Recordings")
-        XCTAssertTrue(item.newName.lowercased().contains("tokyo"), item.newName)
-        XCTAssertFalse(item.newName.hasPrefix("New Recording"))
+        XCTAssertFalse(item.newName.hasPrefix("New Recording"), item.newName)
+        XCTAssertTrue(item.newName.hasSuffix("\(Namer.dateString(Date())).m4a"), item.newName)
+        XCTAssertGreaterThan(item.newName.count, "2026-12-14.m4a".count + 3, item.newName)
 
         let index = await SearchIndex(storeURL: store.appendingPathComponent("i.json"))
         await index.update(root: dir)
@@ -447,5 +456,90 @@ final class PhotoTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("IMG_0001.png").path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("Old files/Near-duplicates/IMG_0002.png").path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("IMG_0003.png").path))
+    }
+}
+
+struct FakeOccasions: OccasionProvider {
+    var events: [Occasion]
+    func occasions(on day: Date) async -> [Occasion] { events }
+}
+
+func writeJPEG(to url: URL, taken: String) throws {
+    let image = drawLines(["x"], size: CGSize(width: 200, height: 100))
+    let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+    let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, cg, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: taken]] as CFDictionary)
+    CGImageDestinationFinalize(dest)
+}
+
+final class ImportTests: XCTestCase {
+    func testCameraImportCopiesNamesAndIsIdempotent() throws {
+        let volumes = try makeTempDir()
+        let dest = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: volumes); try? FileManager.default.removeItem(at: dest) }
+        let card = volumes.appendingPathComponent("EOS_DIGITAL")
+        let dcim = card.appendingPathComponent("DCIM/100CANON")
+        try FileManager.default.createDirectory(at: dcim, withIntermediateDirectories: true)
+        try writeJPEG(to: dcim.appendingPathComponent("IMG_4100.JPG"), taken: "2026:11:08 14:32:10")
+        try Data(count: 400).write(to: dcim.appendingPathComponent("MVI_0001.MOV"))
+        try Data(count: 10).write(to: dcim.appendingPathComponent("notes.txt"))
+        try FileManager.default.createDirectory(at: volumes.appendingPathComponent("Macintosh HD"), withIntermediateDirectories: true)
+
+        XCTAssertEqual(CameraImport.cards(volumesRoot: volumes).map(\.lastPathComponent), ["EOS_DIGITAL"])
+        XCTAssertEqual(CameraImport.media(on: card).count, 2)
+
+        let first = CameraImport.importMedia(from: card, to: dest)
+        XCTAssertEqual(first.copied, 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dest.appendingPathComponent("Photos/2026/2026-11-08/2026-11-08 14.32.10 IMG_4100.JPG").path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dest.appendingPathComponent("Videos").path), ["2026"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dcim.appendingPathComponent("IMG_4100.JPG").path))
+
+        let again = CameraImport.importMedia(from: card, to: dest)
+        XCTAssertEqual(again.copied, 0)
+        XCTAssertEqual(again.skipped, 2)
+    }
+
+    func testOccasionNamesPhotoWithoutText() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir); Occasions.provider = nil }
+        let photo = dir.appendingPathComponent("IMG_7777.jpg")
+        let blank = NSImage(size: CGSize(width: 400, height: 300))
+        blank.lockFocus(); NSColor.systemBlue.setFill(); NSRect(x: 0, y: 0, width: 400, height: 300).fill(); blank.unlockFocus()
+        let cg = blank.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+        let dest = CGImageDestinationCreateWithURL(photo as CFURL, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, cg, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:11:08 14:32:10"]] as CFDictionary)
+        CGImageDestinationFinalize(dest)
+
+        Occasions.provider = FakeOccasions(events: [
+            Occasion(title: "Dentist", start: Date(), allDay: false),
+            Occasion(title: "Riya’s birthday", start: Date(), allDay: true),
+        ])
+        let items = await Planner.plan(root: dir, settings: SortSettings())
+        let item = try XCTUnwrap(items.first)
+        print("OCCASION →", item.newName, "|", item.folderPath)
+        XCTAssertEqual(item.newName, "Riya’s birthday 2026-11-08.jpg")
+        XCTAssertEqual(item.folderPath, "Photos")
+
+        Occasions.provider = FakeOccasions(events: [Occasion(title: "Dentist", start: Date(), allDay: false)])
+        let none = await Planner.plan(root: dir, settings: SortSettings())
+        XCTAssertEqual(none.first?.newName, "Photo 2026-11-08.jpg")
+    }
+
+    func testOccasionPicking() {
+        XCTAssertNil(Occasions.pick(from: [Occasion(title: "Standup", start: Date(), allDay: false)]))
+        XCTAssertEqual(Occasions.pick(from: [Occasion(title: "Team dinner", start: Date(), allDay: false), Occasion(title: "Mum's birthday", start: Date(), allDay: true)]), "Mum's birthday")
+    }
+
+    func testExtraSourceSortsIntoMainLibrary() async throws {
+        let main = try makeTempDir()
+        let mail = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: main); try? FileManager.default.removeItem(at: mail) }
+        try Data([4, 4, 4]).write(to: mail.appendingPathComponent("Setup.dmg"))
+        let history = History(storeURL: main.appendingPathComponent("../\(UUID().uuidString).json").standardizedFileURL)
+        let sorter = AutoSorter(root: mail, destination: main, settings: SortSettings(), history: history)
+        sorter.settleSeconds = 0
+        _ = await sorter.runOnce()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: main.appendingPathComponent("Installers/Setup.dmg").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mail.appendingPathComponent("Setup.dmg").path))
     }
 }

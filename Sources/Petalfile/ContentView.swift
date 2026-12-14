@@ -81,6 +81,28 @@ struct SortView: View {
             }
             .toggleStyle(.checkbox)
             .fixedSize(horizontal: false, vertical: true)
+            if model.autoSort && !model.extraSources.isEmpty {
+                HStack(spacing: 18) {
+                    Text("Also watch:").foregroundStyle(.secondary)
+                    ForEach(model.extraSources) { source in
+                        Toggle(source.name, isOn: Binding(
+                            get: { model.enabledSources.contains(source.id) },
+                            set: { on in
+                                if on { model.enabledSources.insert(source.id) } else { model.enabledSources.remove(source.id) }
+                            }))
+                    }
+                    Spacer()
+                }
+                .toggleStyle(.checkbox)
+            }
+            ForEach(model.cards, id: \.self) { card in
+                HStack {
+                    Image(systemName: "camera")
+                    Text("\(card.lastPathComponent) is connected")
+                    Button("Import photos and videos") { model.importFromCamera(card) }
+                    Spacer()
+                }
+            }
         }
         .padding()
     }
@@ -247,6 +269,15 @@ struct CleanupView: View {
             }
             .padding()
             Divider()
+            if model.photosScanned && !model.photoGroups.isEmpty {
+                HStack {
+                    Image(systemName: "photo.stack")
+                    Text("\(model.photoGroups.count) groups of near-identical photos. The best of each is kept.")
+                    Spacer()
+                    Button("Move the rest aside") { model.archiveNearDuplicates() }
+                }
+                .padding(.horizontal).padding(.vertical, 8).background(.thinMaterial)
+            }
             if !model.cleanupScanned {
                 ContentUnavailableView("Make room to breathe", systemImage: "sparkles", description: Text("Scan for installed installers, old screenshots, large and untouched files."))
             } else if model.cleanup.isEmpty {

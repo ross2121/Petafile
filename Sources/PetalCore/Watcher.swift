@@ -46,6 +46,7 @@ public final class FolderWatcher {
 
 public final class AutoSorter {
     public let root: URL
+    public let destination: URL
     public var settings: SortSettings
     public let history: History
     public var settleSeconds: TimeInterval = 3
@@ -54,8 +55,9 @@ public final class AutoSorter {
     private var running = false
     private let lock = NSLock()
 
-    public init(root: URL, settings: SortSettings, history: History, watchDelay: TimeInterval = 2) {
+    public init(root: URL, destination: URL? = nil, settings: SortSettings, history: History, watchDelay: TimeInterval = 2) {
         self.root = root
+        self.destination = destination ?? root
         self.settings = settings
         self.history = history
         self.watchDelay = watchDelay
@@ -101,15 +103,34 @@ public final class AutoSorter {
         let cutoff = Date().addingTimeInterval(-settleSeconds)
         let ready = plan.filter { item in
             guard item.isSelected, item.skipReason == nil else { return false }
-            guard item.renamed || !item.folderPath.isEmpty else { return false }
+            guard item.renamed || !item.folderPath.isEmpty || destination != root else { return false }
             let modified = (try? item.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
             return modified < cutoff
         }
         guard !ready.isEmpty else { return nil }
         let before = history.entries.count
-        let outcome = Mover.apply(ready, root: root, history: history)
+        let outcome = Mover.apply(ready, root: destination, history: history)
         let added = Array(history.entries.dropFirst(before))
         if !added.isEmpty { onSorted?(added) }
         return outcome
+    }
+}
+
+public enum WatchSources {
+    public struct Source: Identifiable, Equatable {
+        public var id: String { url.path }
+        public var name: String
+        public var url: URL
+    }
+
+    public static func suggested(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [Source] {
+        let candidates: [(String, String)] = [
+            ("iCloud Drive Downloads", "Library/Mobile Documents/com~apple~CloudDocs/Downloads"),
+            ("Mail attachments", "Library/Containers/com.apple.mail/Data/Library/Mail Downloads"),
+        ]
+        return candidates.compactMap { name, path in
+            let url = home.appendingPathComponent(path, isDirectory: true)
+            return FileManager.default.fileExists(atPath: url.path) ? Source(name: name, url: url) : nil
+        }
     }
 }

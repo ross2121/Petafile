@@ -31,6 +31,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>NSSendFileTypes</key><array><string>public.item</string></array>
 </dict>
 </array>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Petalfile names photos after events like birthdays and trips in your Calendar. Nothing leaves your Mac.</string>
+<key>NSContactsUsageDescription</key><string>Petalfile names photos after birthdays in your Contacts. Nothing leaves your Mac.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Petalfile reads recordings on your Mac to name and find them.</string>
+<key>NSRemovableVolumesUsageDescription</key><string>Petalfile imports photos and videos from your camera card.</string>
 <key>NSDesktopFolderUsageDescription</key><string>Petalfile reads and sorts files in folders you choose.</string>
 <key>NSDownloadsFolderUsageDescription</key><string>Petalfile reads and sorts files in folders you choose.</string>
 </dict></plist>

@@ -44,6 +44,14 @@ final class AppModel: ObservableObject {
     @Published var asking = false
     @Published var cleanup: [CleanupItem] = []
     @Published var cleanupScanned = false
+    @Published var photoGroups: [PhotoGroup] = []
+    @Published var photosScanned = false
+    @Published var cards: [URL] = []
+    @Published var extraSources: [WatchSources.Source] = WatchSources.suggested()
+    @Published var enabledSources: Set<String> {
+        didSet { UserDefaults.standard.set(Array(enabledSources), forKey: "sources"); configureAutoSort() }
+    }
+    private var extraSorters: [AutoSorter] = []
     @Published var ruleDraft = ""
     @Published var ruleError: String?
     let history = History()
@@ -59,6 +67,9 @@ final class AppModel: ObservableObject {
             settings = SortSettings()
         }
         autoSort = UserDefaults.standard.bool(forKey: "autoSort")
+        enabledSources = Set(UserDefaults.standard.stringArray(forKey: "sources") ?? [])
+        Occasions.provider = SystemOccasions()
+        cards = CameraImport.cards()
         if let path = UserDefaults.standard.string(forKey: "root") { root = URL(fileURLWithPath: path) }
         configureAutoSort()
         AppModel.shared = self
@@ -132,7 +143,15 @@ final class AppModel: ObservableObject {
     func configureAutoSort() {
         sorter?.stop()
         sorter = nil
+        extraSorters.forEach { $0.stop() }
+        extraSorters = []
         guard autoSort, let root else { return }
+        for source in extraSources where enabledSources.contains(source.id) {
+            let extra = AutoSorter(root: source.url, destination: root, settings: settings, history: history)
+            extra.onSorted = { [weak self] entries in Task { @MainActor in self?.didAutoSort(entries) } }
+            extra.start()
+            extraSorters.append(extra)
+        }
         let sorter = AutoSorter(root: root, settings: settings, history: history)
         sorter.onSorted = { [weak self] entries in
             Task { @MainActor in self?.didAutoSort(entries) }
@@ -183,6 +202,34 @@ final class AppModel: ObservableObject {
         guard let root else { return }
         cleanup = Cleanup.scan(root: root)
         cleanupScanned = true
+        photosScanned = false
+        photoGroups = []
+        Task.detached { [root] in
+            let groups = BestShots.scan(root: root)
+            await MainActor.run { self.photoGroups = groups; self.photosScanned = true }
+        }
+    }
+
+    func archiveNearDuplicates() {
+        guard let root else { return }
+        let outcome = BestShots.archiveOthers(photoGroups, root: root, history: history)
+        banner = "Kept the best of each group and moved \(outcome.moved) near-duplicates to “\(Cleanup.archiveFolder)”."
+        scanCleanup()
+    }
+
+    func importFromCamera(_ card: URL) {
+        guard let root else { return }
+        Task.detached {
+            let result = CameraImport.importMedia(from: card, to: root)
+            await MainActor.run {
+                self.banner = "Imported \(result.copied) from \(card.lastPathComponent), \(result.skipped) already there."
+                self.notify(title: "Camera import done", body: "\(result.copied) new files copied.")
+            }
+        }
+    }
+
+    func requestSystemAccess() {
+        Task { await SystemOccasions.requestAccess() }
     }
 
     func archiveCleanup() {

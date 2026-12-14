@@ -25,11 +25,10 @@ public enum Transcriber {
             cleanup = audio
         }
         defer { if let cleanup { try? FileManager.default.removeItem(at: cleanup) } }
-        do {
-            return try await run(source, locale: locale)
-        } catch {
-            return nil
+        for _ in 0..<2 {
+            if let transcript = try? await run(source, locale: locale), !transcript.text.isEmpty { return transcript }
         }
+        return nil
     }
 
     static func run(_ url: URL, locale: Locale) async throws -> Transcript {
