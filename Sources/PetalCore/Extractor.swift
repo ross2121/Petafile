@@ -140,15 +140,43 @@ public enum Extractor {
         return formatter.string(from: NSNumber(value: number)) ?? String(number)
     }
 
+    static let yearRange = try! NSRegularExpression(pattern: #"^\s*(?:19|20)\d{2}\s*[-–/]\s*\d{2,4}\s*$"#)
+    static let dateLabels = ["date", "dated", "issued", "issue", "invoice date", "bill date", "statement date", "billing date", "purchased", "paid on", "on"]
+
+    static let isoDate = try! NSRegularExpression(pattern: #"\b((?:19|20)\d{2})[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])\b"#)
+
     static func date(in text: String) -> Date? {
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) else { return nil }
         let sample = String(text.prefix(4000))
-        let range = NSRange(location: 0, length: (sample as NSString).length)
+        let ns = sample as NSString
+        let full = NSRange(location: 0, length: ns.length)
         let now = Date()
         let floor = Calendar.current.date(byAdding: .year, value: -15, to: now) ?? now
         let ceiling = Calendar.current.date(byAdding: .year, value: 1, to: now) ?? now
-        let dates = detector.matches(in: sample, range: range).compactMap(\.date).filter { $0 > floor && $0 < ceiling }
-        return dates.first
+        var found: [(location: Int, date: Date)] = []
+
+        for m in isoDate.matches(in: sample, range: full) {
+            if let y = Int(ns.substring(with: m.range(at: 1))), let mo = Int(ns.substring(with: m.range(at: 2))), let d = Int(ns.substring(with: m.range(at: 3))),
+               let date = Calendar.current.date(from: DateComponents(year: y, month: mo, day: d)), date > floor, date < ceiling {
+                found.append((m.range.location, date))
+            }
+        }
+        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) {
+            for match in detector.matches(in: sample, range: full) {
+                guard let date = match.date, date > floor, date < ceiling else { continue }
+                let matched = ns.substring(with: match.range)
+                if yearRange.firstMatch(in: matched, range: NSRange(location: 0, length: (matched as NSString).length)) != nil { continue }
+                if found.contains(where: { abs($0.location - match.range.location) < 3 }) { continue }
+                found.append((match.range.location, date))
+            }
+        }
+        found.sort { $0.location < $1.location }
+        for entry in found {
+            let start = max(0, entry.location - 24)
+            let before = ns.substring(with: NSRange(location: start, length: entry.location - start)).lowercased()
+            let trimmed = before.trimmingCharacters(in: CharacterSet(charactersIn: " :-\t\n"))
+            if dateLabels.contains(where: { trimmed.hasSuffix($0) }) { return entry.date }
+        }
+        return found.first?.date
     }
 
     static let genericLead: Set<String> = [

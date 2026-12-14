@@ -12,6 +12,9 @@ public struct IndexedDoc: Codable, Identifiable {
     public var vector: Data?
     public var segments: [TranscriptSegment]? = nil
     public var paper: PaperType? = nil
+    public var docDate: Date? = nil
+
+    public var effectiveDate: Date { docDate ?? modified }
 }
 
 public struct SearchHit: Identifiable {
@@ -26,6 +29,7 @@ public struct ParsedQuery {
     public var kinds: Set<FileKind>
     public var range: ClosedRange<Date>?
     public var meaning: String
+    public var rangeLabel: String?
 }
 
 public final class SearchIndex: ObservableObject {
@@ -133,7 +137,10 @@ public final class SearchIndex: ObservableObject {
         let label = url.deletingPathExtension().lastPathComponent
         let detected = text.isEmpty ? PaperType.unknown : Extractor.extract(text).paper
         let paper: PaperType? = detected == .unknown ? nil : detected
-        return IndexedDoc(path: url.path, name: url.lastPathComponent, kind: kind, snippet: snippet, modified: modified, vector: vector(for: label + ". " + snippet), segments: segments, paper: paper)
+        var docDate: Date?
+        if kind == .photo || kind == .image { docDate = PhotoDates.taken(url) }
+        else if !text.isEmpty { docDate = Extractor.extract(text).date }
+        return IndexedDoc(path: url.path, name: url.lastPathComponent, kind: kind, snippet: snippet, modified: modified, vector: vector(for: label + ". " + snippet), segments: segments, paper: paper, docDate: docDate)
     }
 
     static let kindWords: [String: Set<FileKind>] = [
@@ -146,12 +153,18 @@ public final class SearchIndex: ObservableObject {
 
     static let stop: Set<String> = ["the", "a", "an", "of", "to", "for", "my", "in", "on", "and", "or", "from", "with", "find", "show", "me", "all", "files", "file", "that", "i", "is", "was", "what"]
 
-    public static func parse(_ query: String, now: Date = Date()) -> ParsedQuery {
+    public static func parse(_ query: String, now: Date = Date(), fiscalStartMonth: Int = 1) -> ParsedQuery {
         let query = query.replacingOccurrences(of: "’s", with: "").replacingOccurrences(of: "'s", with: "")
         var remaining = query
         var range: ClosedRange<Date>?
-        if let (found, matched) = relativeRange(in: query, now: now) {
+        var rangeLabel: String?
+        if let fiscal = FiscalYear.parse(query, startMonth: fiscalStartMonth) {
+            range = fiscal.range
+            rangeLabel = fiscal.label
+            remaining = remaining.replacingOccurrences(of: fiscal.matched, with: " ", options: .caseInsensitive)
+        } else if let (found, matched) = relativeRange(in: query, now: now) {
             range = found
+            rangeLabel = matched
             remaining = remaining.replacingOccurrences(of: matched, with: " ", options: .caseInsensitive)
         } else if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) {
             let ns = query as NSString
@@ -169,7 +182,7 @@ public final class SearchIndex: ObservableObject {
             if stop.contains(word) { continue }
             terms.append(word)
         }
-        return ParsedQuery(terms: terms, kinds: kinds, range: range, meaning: terms.joined(separator: " "))
+        return ParsedQuery(terms: terms, kinds: kinds, range: range, meaning: terms.joined(separator: " "), rangeLabel: rangeLabel)
     }
 
     static func relativeRange(in query: String, now: Date) -> (ClosedRange<Date>, String)? {
@@ -264,13 +277,13 @@ public final class SearchIndex: ObservableObject {
         return matches(term, in: name) || matches(term, in: body)
     }
 
-    public func search(_ query: String, limit: Int = 30, now: Date = Date(), strict: Bool = false) -> [SearchHit] {
-        let parsed = Self.parse(query, now: now)
+    public func search(_ query: String, limit: Int = 30, now: Date = Date(), strict: Bool = false, fiscalStartMonth: Int = 1) -> [SearchHit] {
+        let parsed = Self.parse(query, now: now, fiscalStartMonth: fiscalStartMonth)
         if strict {
             var found: [SearchHit] = []
             for doc in docs.values {
                 if !parsed.kinds.isEmpty && !parsed.kinds.contains(doc.kind) { continue }
-                if let range = parsed.range, !range.contains(doc.modified) { continue }
+                if let range = parsed.range, !range.contains(doc.effectiveDate) { continue }
                 let name = Self.tokens(doc.name), body = Self.tokens(doc.snippet)
                 guard parsed.terms.allSatisfy({ Self.strictMatch($0, doc: doc, name: name, body: body) }) else { continue }
                 found.append(SearchHit(doc: doc, score: 1))
@@ -282,7 +295,7 @@ public final class SearchIndex: ObservableObject {
         var hits: [SearchHit] = []
         for doc in docs.values {
             if !parsed.kinds.isEmpty && !parsed.kinds.contains(doc.kind) { continue }
-            if let range = parsed.range, !range.contains(doc.modified) { continue }
+            if let range = parsed.range, !range.contains(doc.effectiveDate) { continue }
             if parsed.terms.isEmpty {
                 hits.append(SearchHit(doc: doc, score: 1))
                 continue

@@ -24,6 +24,7 @@ public struct Naming {
     public var why: String
     public var paper: PaperType
     public var usedIntelligence: Bool
+    public var documentDate: Date? = nil
 }
 
 public enum Namer {
@@ -63,7 +64,7 @@ public enum Namer {
         let hasText = text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 20
 
         if style.onlyUnclear && !isUnclear(stem) {
-            return Naming(name: url.lastPathComponent, why: "Already has a clear name, so it was left as it is.", paper: facts.paper, usedIntelligence: false)
+            return Naming(name: url.lastPathComponent, why: "Already has a clear name, so it was left as it is.", paper: facts.paper, usedIntelligence: false, documentDate: facts.date)
         }
 
         guard hasText else {
@@ -109,7 +110,7 @@ public enum Namer {
         if let amount = facts.amount { read.append("amount \(facts.currencySymbol ?? "")\(amount)") }
         if let d = facts.date { read.append("dated \(dateString(d))") }
         why += read.isEmpty ? "no clear details, so the file's own date was used." : read.joined(separator: ", ") + "."
-        return Naming(name: final, why: why, paper: facts.paper, usedIntelligence: used)
+        return Naming(name: final, why: why, paper: facts.paper, usedIntelligence: used, documentDate: facts.date)
     }
 
     static let copyNoise = try! NSRegularExpression(pattern: #"(\s\(\d+\)|\scopy(\s\d+)?|\s-\scopy)+$"#, options: .caseInsensitive)

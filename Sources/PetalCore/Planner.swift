@@ -14,6 +14,7 @@ public struct PlanItem: Identifiable {
     public var skipReason: String?
     public var usedIntelligence = false
     public var ruleApplied = false
+    public var documentDate: Date?
 
     public var oldName: String { url.lastPathComponent }
     public var renamed: Bool { newName != oldName }
@@ -24,7 +25,19 @@ public struct SortSettings: Codable, Equatable {
     public var yearFolders = true
     public var rules: [SortRule] = []
     public var learned: [LearnedRule] = []
+    public var fiscalStartMonth = 1
     public init() {}
+
+    enum CodingKeys: String, CodingKey { case naming, yearFolders, rules, learned, fiscalStartMonth }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        naming = try c.decodeIfPresent(NamingStyle.self, forKey: .naming) ?? NamingStyle()
+        yearFolders = try c.decodeIfPresent(Bool.self, forKey: .yearFolders) ?? true
+        rules = try c.decodeIfPresent([SortRule].self, forKey: .rules) ?? []
+        learned = try c.decodeIfPresent([LearnedRule].self, forKey: .learned) ?? []
+        fiscalStartMonth = try c.decodeIfPresent(Int.self, forKey: .fiscalStartMonth) ?? 1
+    }
 }
 
 public enum Planner {
@@ -126,8 +139,8 @@ public enum Planner {
                 item.why = "Identical to \(original.oldName), so it goes to Duplicates. Nothing is deleted."
             }
             if item.skipReason == nil, settings.yearFolders, item.duplicateOf == nil, !item.ruleApplied,
-               [.invoice, .receipt, .bill, .bankStatement, .payslip, .taxDocument].contains(item.paper),
-               let year = yearGuess(from: item.newName) {
+               [.invoice, .receipt, .bill, .bankStatement, .payslip].contains(item.paper),
+               let year = item.documentDate.map({ String(Calendar.current.component(.year, from: $0)) }) ?? yearGuess(from: item.newName) {
                 item.folderPath += "/\(year)"
             }
             result.append(item)
@@ -194,10 +207,15 @@ public enum Planner {
             ruleApplied = true
             why += " You moved a file like this to \(learnedFolder) before, so it goes there."
         }
+        if paper == .taxDocument, !ruleApplied {
+            let taxDate = naming.documentDate ?? Namer.dateInName(naming.name) ?? date
+            target = "Tax/" + FiscalYear.label(for: taxDate, startMonth: settings.fiscalStartMonth)
+            ruleApplied = true
+        }
         if byYear {
-            let year = yearGuess(from: naming.name) ?? String(Calendar.current.component(.year, from: date))
+            let year = (naming.documentDate ?? Namer.dateInName(naming.name)).map { String(Calendar.current.component(.year, from: $0)) } ?? yearGuess(from: naming.name) ?? String(Calendar.current.component(.year, from: date))
             target += "/\(year)"
         }
-        return PlanItem(url: url, kind: kind, paper: paper, newName: naming.name, folderPath: target, why: why, usedIntelligence: naming.usedIntelligence, ruleApplied: ruleApplied)
+        return PlanItem(url: url, kind: kind, paper: paper, newName: naming.name, folderPath: target, why: why, usedIntelligence: naming.usedIntelligence, ruleApplied: ruleApplied, documentDate: naming.documentDate)
     }
 }

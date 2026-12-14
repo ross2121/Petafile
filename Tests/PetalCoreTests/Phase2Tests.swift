@@ -660,3 +660,65 @@ final class SummaryTests: XCTestCase {
         XCTAssertEqual(result.figuresKept, result.text.contains("138.80"))
     }
 }
+
+final class FiscalTests: XCTestCase {
+    func date(_ y: Int, _ m: Int, _ d: Int) -> Date { Calendar.current.date(from: DateComponents(year: y, month: m, day: d))! }
+
+    func testLabels() {
+        XCTAssertEqual(FiscalYear.label(for: date(2026, 2, 10), startMonth: 4), "FY 2025-26")
+        XCTAssertEqual(FiscalYear.label(for: date(2026, 4, 1), startMonth: 4), "FY 2026-27")
+        XCTAssertEqual(FiscalYear.label(for: date(2026, 3, 31), startMonth: 4), "FY 2025-26")
+        XCTAssertEqual(FiscalYear.label(for: date(2026, 2, 10), startMonth: 1), "2026")
+        XCTAssertEqual(FiscalYear.label(for: date(2026, 1, 3), startMonth: 7), "FY 2025-26")
+    }
+
+    func testParseRange() throws {
+        let fy = try XCTUnwrap(FiscalYear.parse("receipts for FY 2025-26", startMonth: 4))
+        XCTAssertTrue(fy.range.contains(date(2025, 4, 1)))
+        XCTAssertTrue(fy.range.contains(date(2026, 3, 31)))
+        XCTAssertFalse(fy.range.contains(date(2026, 4, 1)))
+        XCTAssertEqual(fy.label, "FY 2025-26")
+        let cal = try XCTUnwrap(FiscalYear.parse("tax year 2025", startMonth: 1))
+        XCTAssertTrue(cal.range.contains(date(2025, 12, 31)))
+        XCTAssertFalse(cal.range.contains(date(2026, 1, 1)))
+        XCTAssertNil(FiscalYear.parse("last month", startMonth: 4))
+    }
+
+    func testOldSavedSettingsStillDecodeAndKeepRules() throws {
+        var old = SortSettings()
+        old.rules = [try XCTUnwrap(RuleParser.parse("Invoices go in Work"))]
+        let full = try JSONEncoder().encode(old)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: full) as? [String: Any])
+        json.removeValue(forKey: "fiscalStartMonth")
+        json.removeValue(forKey: "learned")
+        let legacy = try JSONSerialization.data(withJSONObject: json)
+        let decoded = try JSONDecoder().decode(SortSettings.self, from: legacy)
+        XCTAssertEqual(decoded.rules.count, 1)
+        XCTAssertEqual(decoded.fiscalStartMonth, 1)
+        XCTAssertEqual(try JSONDecoder().decode(SortSettings.self, from: Data("{}".utf8)), SortSettings())
+    }
+
+    func testTaxPapersGoToFinancialYearFolder() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        writeTextPDF(["Income Tax Department", "Form 16", "Assessment year 2026-27", "Income tax deducted $4,200.00", "Date: 2026-02-10"], to: dir.appendingPathComponent("form.pdf"))
+        var settings = SortSettings()
+        settings.fiscalStartMonth = 4
+        let items = await Planner.plan(root: dir, settings: settings)
+        XCTAssertEqual(items.first?.folderPath, "Tax/FY 2025-26")
+        settings.fiscalStartMonth = 1
+        let calendar = await Planner.plan(root: dir, settings: settings)
+        XCTAssertEqual(calendar.first?.folderPath, "Tax/2026")
+    }
+}
+
+final class DocumentDateTests: XCTestCase {
+    func testClearlyNamedFileStillFiledByItsOwnDate() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        writeTextPDF(["Nimbus Cloud Services", "Invoice", "Bill to: me", "Amount due $50.00", "Invoice date: 2023-05-09"], to: dir.appendingPathComponent("Nimbus Invoice May.pdf"))
+        let items = await Planner.plan(root: dir, settings: SortSettings())
+        XCTAssertEqual(items.first?.newName, "Nimbus Invoice May.pdf")
+        XCTAssertEqual(items.first?.folderPath, "Finance/2023")
+    }
+}
