@@ -722,3 +722,122 @@ final class DocumentDateTests: XCTestCase {
         XCTAssertEqual(items.first?.folderPath, "Finance/2023")
     }
 }
+
+final class CollectionTests: XCTestCase {
+    func photo(_ url: URL, taken: String, color: NSColor = .systemTeal) throws {
+        let img = NSImage(size: CGSize(width: 120, height: 80))
+        img.lockFocus(); color.setFill(); NSRect(x: 0, y: 0, width: 120, height: 80).fill(); img.unlockFocus()
+        let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+        let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, cg, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: taken]] as CFDictionary)
+        CGImageDestinationFinalize(dest)
+    }
+
+    func testTripsGroupTicketsBookingsNotesAndPhotos() async throws {
+        let dir = try makeTempDir(); let store = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: store) }
+        writeTextPDF(["ANA boarding pass", "Flight NH 211 from Los Angeles to Tokyo Haneda", "Seat 34A departure 2026-11-02"], to: dir.appendingPathComponent("a.pdf"))
+        writeTextPDF(["Booking confirmation", "Park Hyatt Tokyo", "Check-in 2026-11-03 check-out 2026-11-09", "Confirmation number 88213"], to: dir.appendingPathComponent("b.pdf"))
+        writeTextPDF(["ANA boarding pass", "Flight NH 212 from Tokyo Haneda to Los Angeles", "Seat 12C departure 2026-11-10"], to: dir.appendingPathComponent("c.pdf"))
+        writeTextPDF(["Air France boarding pass", "Flight AF 65 from Los Angeles to Paris", "Seat 8A departure 2026-12-20"], to: dir.appendingPathComponent("d.pdf"))
+        writeTextPDF(["Booking confirmation", "Hotel Lutetia Paris", "Check-in 2026-12-21 check-out 2026-12-26", "Confirmation number 4410"], to: dir.appendingPathComponent("e.pdf"))
+        try "Tokyo ideas: Shibuya crossing, Tsukiji breakfast, teamLab".write(to: dir.appendingPathComponent("ideas.txt"), atomically: true, encoding: .utf8)
+        writeTextPDF(["Pacific Gas and Electric", "Your electricity bill", "Amount due $88.10"], to: dir.appendingPathComponent("bill.pdf"))
+        try photo(dir.appendingPathComponent("IMG_1.jpg"), taken: "2026:11:05 10:00:00")
+        try photo(dir.appendingPathComponent("IMG_2.jpg"), taken: "2026:03:05 10:00:00", color: .orange)
+
+        let index = SearchIndex(storeURL: store.appendingPathComponent("i.json"))
+        await index.update(root: dir)
+        let trips = Collections.trips(from: Array(index.docs.values))
+        print("TRIPS:", trips.map { ($0.title, $0.docs.map { URL(fileURLWithPath: $0.path).lastPathComponent }.sorted()) })
+        XCTAssertEqual(trips.count, 2)
+        let tokyo = try XCTUnwrap(trips.first { $0.title.lowercased().contains("tokyo") })
+        let names = Set(tokyo.docs.map { URL(fileURLWithPath: $0.path).lastPathComponent })
+        XCTAssertEqual(names, ["a.pdf", "b.pdf", "c.pdf", "ideas.txt", "IMG_1.jpg"])
+        let paris = try XCTUnwrap(trips.first { $0.title.lowercased().contains("paris") })
+        XCTAssertEqual(Set(paris.docs.map { URL(fileURLWithPath: $0.path).lastPathComponent }), ["d.pdf", "e.pdf"])
+
+        let plan = Collections.plan(tokyo, root: dir)
+        XCTAssertEqual(plan.moves.count, 5)
+        XCTAssertTrue(plan.destination.hasPrefix("Trips/"))
+        let history = History(storeURL: store.appendingPathComponent("h.json"))
+        let outcome = Commands.apply(plan, history: history)
+        XCTAssertEqual(outcome.moved, 5)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bill.pdf").path))
+        XCTAssertEqual(Mover.undoBatch(outcome.batchID, history: history), 5)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("a.pdf").path))
+    }
+
+    func testStudiesClusterByTopic() async throws {
+        let dir = try makeTempDir(); let store = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: store) }
+        let more = " The entropy of the surroundings must be tracked as well, because thermodynamic processes exchange heat and work. At constant temperature the entropy change equals heat divided by temperature, and thermodynamic equilibrium requires equal temperature everywhere."
+        let thermo = [
+            "Lecture one covers entropy and thermodynamic equilibrium. Entropy always increases in an isolated system, and thermodynamic equilibrium is reached when temperature gradients vanish. Temperature measures average kinetic energy." + more,
+            "Problem set two: compute the entropy change for an ideal gas during isothermal expansion. Thermodynamic work depends on pressure and temperature. Entropy is a state function and temperature must be absolute." + more,
+            "Summary notes: the second law of thermodynamics states that entropy of an isolated system never decreases. Equilibrium thermodynamic states maximise entropy at fixed temperature and volume." + more,
+        ]
+        for (i, t) in thermo.enumerated() { try t.write(to: dir.appendingPathComponent("lecture\(i).txt"), atomically: true, encoding: .utf8) }
+        try "Grocery list for the weekend barbecue with friends: charcoal, sausages, buns, lemonade, napkins, and plenty of ice for the cooler because the weather forecast says it will be hot all weekend long in the afternoon.".write(to: dir.appendingPathComponent("list.txt"), atomically: true, encoding: .utf8)
+        let index = SearchIndex(storeURL: store.appendingPathComponent("i.json"))
+        await index.update(root: dir)
+        let studies = Collections.studies(from: Array(index.docs.values))
+        print("STUDIES:", studies.map { ($0.title, $0.docs.count) })
+        XCTAssertEqual(studies.count, 1)
+        XCTAssertEqual(studies[0].docs.count, 3)
+        XCTAssertTrue(["Entropy", "Thermodynamic", "Temperature"].contains(studies[0].title), studies[0].title)
+    }
+
+    func testMemoriesGroupPhotosByDayWithOccasionTitle() async throws {
+        let dir = try makeTempDir(); let store = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: store); Occasions.provider = nil }
+        for i in 0..<4 { try photo(dir.appendingPathComponent("IMG_\(i).jpg"), taken: "2026:11:08 1\(i):00:00", color: NSColor(calibratedHue: CGFloat(i) / 5, saturation: 1, brightness: 1, alpha: 1)) }
+        try photo(dir.appendingPathComponent("IMG_9.jpg"), taken: "2026:11:09 10:00:00")
+        let index = SearchIndex(storeURL: store.appendingPathComponent("i.json"))
+        await index.update(root: dir)
+        let base = Collections.memories(from: Array(index.docs.values))
+        XCTAssertEqual(base.count, 1)
+        XCTAssertEqual(base[0].docs.count, 4)
+        Occasions.provider = FakeOccasions(events: [Occasion(title: "Riya’s birthday", start: Date(), allDay: true)])
+        let titles = await Collections.memoryTitles(for: base)
+        let titled = Collections.memories(from: Array(index.docs.values), titles: titles)
+        XCTAssertEqual(titled[0].title, "Riya’s birthday")
+        let plan = Collections.plan(titled[0], root: dir)
+        XCTAssertEqual(plan.destination, "Memories/2026/2026-11-08 Riya’s birthday")
+        XCTAssertEqual(plan.moves.count, 4)
+    }
+
+    func testReceiptBundleZipsCopiesOnly() async throws {
+        let dir = try makeTempDir(); let store = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: store) }
+        let nov = ["2026-11-04", "2026-11-18"], oct = "2026-10-02"
+        for (i, d) in (nov + [oct]).enumerated() {
+            writeTextPDF(["Shop \(i)", "Receipt", "Thank you for your purchase", "Total $\(10 + i).00", "Date: \(d)"], to: dir.appendingPathComponent("r\(i).pdf"))
+        }
+        writeTextPDF(["Nimbus", "Invoice", "Bill to: me", "Amount due $99.00", "Invoice date: 2026-11-05"], to: dir.appendingPathComponent("inv.pdf"))
+        let index = SearchIndex(storeURL: store.appendingPathComponent("i.json"))
+        await index.update(root: dir)
+
+        let cal = Calendar.current
+        let now = cal.date(from: DateComponents(year: 2026, month: 11, day: 25))!
+        let result = try XCTUnwrap(Bundles.run("bundle this month's receipts", index: index, root: dir, now: now))
+        XCTAssertEqual(result.count, 2)
+        XCTAssertTrue(result.url.path.hasSuffix(".zip"))
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/unzip"); p.arguments = ["-l", result.url.path]
+        let pipe = Pipe(); p.standardOutput = pipe; try p.run(); p.waitUntilExit()
+        let listing = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        print("ZIP:", listing.split(separator: "\n").suffix(5).joined(separator: " | "))
+        XCTAssertTrue(listing.contains("r0.pdf") && listing.contains("r1.pdf"))
+        XCTAssertFalse(listing.contains("r2.pdf") || listing.contains("inv.pdf"))
+        XCTAssertFalse(listing.contains("/._"), "zip should not contain AppleDouble files")
+        XCTAssertEqual(listing.components(separatedBy: ".pdf").count - 1, 2, listing)
+        for n in ["r0", "r1", "r2", "inv"] { XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(n).pdf").path)) }
+
+        XCTAssertNil(Bundles.run("bundle this month's holiday photos", index: index, root: dir, now: now))
+        let both = try XCTUnwrap(Bundles.run("zip receipts and invoices for this month", index: index, root: dir, now: now))
+        XCTAssertEqual(both.count, 3)
+        let fy = try XCTUnwrap(Bundles.run("bundle receipts for FY 2026-27", index: index, root: dir, fiscalStartMonth: 4, now: now))
+        XCTAssertEqual(fy.count, 3)
+        XCTAssertTrue(fy.url.lastPathComponent.contains("FY 2026-27"), fy.url.lastPathComponent)
+    }
+}
