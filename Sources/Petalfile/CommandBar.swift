@@ -26,7 +26,7 @@ struct CommandBar: View {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if Commands.looksLikeCommand(trimmed) || Bundles.parseRequest(trimmed) != nil { out.append(.command(trimmed)) }
         let lower = trimmed.lowercased()
-        for section in Section.allCases where lower.isEmpty || section.rawValue.lowercased().hasPrefix(lower) || "go to \(section.rawValue.lowercased())".hasPrefix(lower) {
+        for section in Section.allCases where lower.isEmpty || section.rawValue.lowercased().hasPrefix(lower) || section.localizedName.lowercased().hasPrefix(lower) || "go to \(section.localizedName.lowercased())".hasPrefix(lower) {
             out.append(.nav(section))
         }
         if !trimmed.isEmpty {
@@ -74,7 +74,7 @@ struct CommandBar: View {
         HStack {
             switch item {
             case .nav(let section):
-                Label("Go to \(section.rawValue)", systemImage: section.icon)
+                Label("Go to \(section.localizedName)", systemImage: section.icon)
             case .file(let doc):
                 VStack(alignment: .leading, spacing: 1) {
                     Label(doc.name, systemImage: "doc")
@@ -82,7 +82,11 @@ struct CommandBar: View {
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 }
             case .command(let command):
-                Label("\(Bundles.parseRequest(command) != nil ? "Run" : "Preview") command: \(command)", systemImage: "wand.and.stars")
+                if Bundles.parseRequest(command) != nil {
+                    Label("Run command: \(command)", systemImage: "wand.and.stars")
+                } else {
+                    Label("Preview command: \(command)", systemImage: "wand.and.stars")
+                }
             }
             Spacer()
             if active { Text("↩").foregroundStyle(.secondary) }
@@ -118,7 +122,7 @@ struct CommandPreviewSheet: View {
             List {
                 ForEach($plan.moves) { $move in
                     HStack {
-                        Toggle("", isOn: $move.isSelected).labelsHidden()
+                        Toggle("Include in move", isOn: $move.isSelected).labelsHidden()
                         VStack(alignment: .leading) {
                             Text(move.from.lastPathComponent)
                             Text(move.from.deletingLastPathComponent().path).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)

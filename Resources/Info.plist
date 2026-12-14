@@ -2,6 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string><string>es</string><string>de</string><string>ja</string><string>hi</string></array>
 <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
 <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -28,6 +29,7 @@
 </dict>
 </array>
 <key>NSCalendarsFullAccessUsageDescription</key><string>Petalfile names photos after events like birthdays and trips in your Calendar. Nothing leaves your Mac.</string>
+<key>NSFocusStatusUsageDescription</key><string>Petalfile stays quiet, with no sounds or notes at the notch, while you are in a Focus. Nothing leaves your Mac.</string>
 <key>NSContactsUsageDescription</key><string>Petalfile names photos after birthdays in your Contacts. Nothing leaves your Mac.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Petalfile reads recordings on your Mac to name and find them.</string>
 <key>NSRemovableVolumesUsageDescription</key><string>Petalfile imports photos and videos from your camera card.</string>

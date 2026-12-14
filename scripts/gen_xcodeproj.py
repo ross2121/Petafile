@@ -44,6 +44,12 @@ for f in tests:
     fref("test/" + f, f, "sourcecode.swift"); bfile("bf.test/" + f, f, uid("test/" + f), "Sources")
 fref("res/Info.plist", "Info.plist", "text.plist.xml")
 fref("res/ent", "Petalfile.entitlements", "text.plist.entitlements")
+fref("res/strings", "Localizable.xcstrings", "text.json.xcstrings")
+HAS_ASSETS = os.path.isdir(os.path.join(ROOT, "Resources", "Assets.xcassets"))
+if HAS_ASSETS:
+    fref("res/assets", "Assets.xcassets", "folder.assetcatalog")
+    bfile("bf.app.assets", "Assets.xcassets", uid("res/assets"), "Resources")
+bfile("bf.app.strings", "Localizable.xcstrings", uid("res/strings"), "Resources")
 
 add("PBXFileReference", f'\t\t{uid("prod.core")} /* PetalCore.framework */ = {{isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = PetalCore.framework; sourceTree = BUILT_PRODUCTS_DIR; }};')
 add("PBXFileReference", f'\t\t{uid("prod.app")} /* Petalfile.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Petalfile.app; sourceTree = BUILT_PRODUCTS_DIR; }};')
@@ -66,7 +72,7 @@ group(APP_GROUP, "Petalfile", "Petalfile", [(uid("app/" + f), f) for f in app])
 group(SRC_GROUP, "Sources", "Sources", [(CORE_GROUP, "PetalCore"), (APP_GROUP, "Petalfile")])
 group(TESTS_SUB, "PetalCoreTests", "PetalCoreTests", [(uid("test/" + f), f) for f in tests])
 group(TESTS_GROUP, "Tests", "Tests", [(TESTS_SUB, "PetalCoreTests")])
-group(RES_GROUP, "Resources", "Resources", [(uid("res/Info.plist"), "Info.plist"), (uid("res/ent"), "Petalfile.entitlements")])
+group(RES_GROUP, "Resources", "Resources", [(uid("res/Info.plist"), "Info.plist"), (uid("res/ent"), "Petalfile.entitlements"), (uid("res/strings"), "Localizable.xcstrings")] + ([(uid("res/assets"), "Assets.xcassets")] if HAS_ASSETS else []))
 group(FW_GROUP, "Frameworks", None, [(uid("sys.appintents"), "AppIntents.framework")])
 group(PROD_GROUP, "Products", None, [(uid("prod.core"), "PetalCore.framework"), (uid("prod.app"), "Petalfile.app"), (uid("prod.test"), "PetalCoreTests.xctest")])
 group(MAIN_GROUP, "", None, [(SRC_GROUP, "Sources"), (TESTS_GROUP, "Tests"), (RES_GROUP, "Resources"), (FW_GROUP, "Frameworks"), (PROD_GROUP, "Products")])
@@ -79,7 +85,7 @@ phase("PBXSourcesBuildPhase", "ph.core.src", [("bf.core/" + f, f) for f in core]
 phase("PBXFrameworksBuildPhase", "ph.core.fw", [])
 phase("PBXSourcesBuildPhase", "ph.app.src", [("bf.app/" + f, f) for f in app])
 phase("PBXFrameworksBuildPhase", "ph.app.fw", [("bf.app.link", "PetalCore.framework"), ("bf.app.appintents", "AppIntents.framework")])
-phase("PBXResourcesBuildPhase", "ph.app.res", [])
+phase("PBXResourcesBuildPhase", "ph.app.res", [("bf.app.strings", "Localizable.xcstrings")] + ([("bf.app.assets", "Assets.xcassets")] if HAS_ASSETS else []))
 phase("PBXCopyFilesBuildPhase", "ph.app.embed", [("bf.app.embed", "PetalCore.framework")], '\t\t\tdstPath = "";\n\t\t\tdstSubfolderSpec = 10;\n')
 phase("PBXSourcesBuildPhase", "ph.test.src", [("bf.test/" + f, f) for f in tests])
 phase("PBXFrameworksBuildPhase", "ph.test.fw", [("bf.test.link", "PetalCore.framework")])
@@ -114,6 +120,10 @@ add("PBXProject", f'''\t\t{PROJECT} /* Project object */ = {{
 \t\t\tknownRegions = (
 \t\t\t\ten,
 \t\t\t\tBase,
+\t\t\t\tes,
+\t\t\t\tde,
+\t\t\t\tja,
+\t\t\t\thi,
 \t\t\t);
 \t\t\tmainGroup = {MAIN_GROUP};
 \t\t\tproductRefGroup = {PROD_GROUP} /* Products */;
@@ -154,7 +164,7 @@ core_s = {"PRODUCT_NAME": "PetalCore", "PRODUCT_BUNDLE_IDENTIFIER": "xyz.youval.
 config("cfg.core.debug", "Debug", core_s); config("cfg.core.release", "Release", core_s)
 
 app_s = {"PRODUCT_NAME": "Petalfile", "PRODUCT_BUNDLE_IDENTIFIER": "xyz.youval.petalfile", "INFOPLIST_FILE": "Resources/Info.plist",
-         "GENERATE_INFOPLIST_FILE": "NO", "CODE_SIGN_ENTITLEMENTS": "Resources/Petalfile.entitlements", "ASSETCATALOG_COMPILER_APPICON_NAME": "",
+         "GENERATE_INFOPLIST_FILE": "NO", "CODE_SIGN_ENTITLEMENTS": "Resources/Petalfile.entitlements", "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon" if HAS_ASSETS else "",
          "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/../Frameworks"], "COMBINE_HIDPI_IMAGES": "YES"}
 config("cfg.app.debug", "Debug", {**app_s, "ENABLE_HARDENED_RUNTIME": "NO"})
 config("cfg.app.release", "Release", {**app_s, "ENABLE_HARDENED_RUNTIME": "YES"})

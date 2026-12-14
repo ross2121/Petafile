@@ -13,6 +13,7 @@ enum Section: String, CaseIterable, Identifiable {
     case history = "History"
 
     var id: String { rawValue }
+    var localizedName: String { String(localized: String.LocalizationValue(rawValue)) }
 
     var icon: String {
         switch self {
@@ -85,13 +86,14 @@ final class AppModel: ObservableObject {
         if let path = UserDefaults.standard.string(forKey: "root") { root = URL(fileURLWithPath: path) }
         configureAutoSort()
         AppModel.shared = self
+        Task { await FocusMonitor.requestAccess() }
     }
 
     var draftRule: SortRule? { RuleParser.parse(ruleDraft) }
 
     func addRule() {
         guard let rule = RuleParser.parse(ruleDraft) else {
-            ruleError = "Try: “Bank statements go in Finance, by year.”"
+            ruleError = String(localized: "Try: “Bank statements go in Finance, by year.”")
             return
         }
         settings.rules.append(rule)
@@ -139,8 +141,8 @@ final class AppModel: ObservableObject {
             }
             moved += Mover.apply(plan, root: base, history: history).moved
         }
-        banner = rename ? "Renamed \(moved) files." : "Sorted \(moved) files."
-        notify(title: rename ? "Petalfile renamed \(moved) files" : "Petalfile sorted \(moved) files", body: "Undo from History.")
+        banner = rename ? String(localized: "Renamed \(moved) files.") : String(localized: "Sorted \(moved) files.")
+        announce(title: rename ? String(localized: "Petalfile renamed \(moved) files") : String(localized: "Petalfile sorted \(moved) files"), body: String(localized: "Undo from History."), undo: nil)
         await scan()
     }
 
@@ -175,19 +177,26 @@ final class AppModel: ObservableObject {
 
     func didAutoSort(_ entries: [HistoryEntry]) {
         lastAutoSorted = entries
-        banner = "Auto-sorted \(entries.count) new file\(entries.count == 1 ? "" : "s")."
-        guard Bundle.main.bundleIdentifier != nil else { return }
-        let content = UNMutableNotificationContent()
-        content.title = "Petalfile sorted \(entries.count) file\(entries.count == 1 ? "" : "s")"
-        content.body = entries.prefix(3).map { URL(fileURLWithPath: $0.newPath).lastPathComponent }.joined(separator: "\n")
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        banner = String(localized: "Auto-sorted \(entries.count) new files.")
+        let names = entries.prefix(3).map { URL(fileURLWithPath: $0.newPath).lastPathComponent }.joined(separator: "\n")
+        announce(title: String(localized: "Petalfile sorted \(entries.count) files"), body: names, undo: { [weak self] in self?.undoLastAutoSort() })
         Task { await scan() }
+    }
+
+    func announce(title: String, body: String, undo: (() -> Void)?) {
+        notify(title: title, body: body)
+        let quiet = Prefs.quiet.isQuiet(focused: FocusMonitor.isFocused)
+        guard !quiet else { return }
+        if Prefs.notchOn {
+            NotchPanel.shared.show(title: title, detail: body, undoTitle: String(localized: "Undo"), onUndo: undo, hideFromCapture: Prefs.privateNotch)
+        }
+        if Prefs.soundsOn { SoundPlayer.shared.play() }
     }
 
     func undoLastAutoSort() {
         for entry in lastAutoSorted.reversed() { Mover.undo(entry, history: history) }
         lastAutoSorted = []
-        banner = "Put the last auto-sorted files back."
+        banner = String(localized: "Put the last auto-sorted files back.")
         Task { await scan() }
     }
 
@@ -231,9 +240,13 @@ final class AppModel: ObservableObject {
         guard let root else { return }
         if let result = Bundles.receipts(index: index, root: root, range: range, label: label, includeInvoices: includeInvoices) {
             lastBundle = result.url
-            banner = "Zipped \(result.count) \(includeInvoices ? "receipts and invoices" : "receipts") into \(result.url.lastPathComponent). Your originals are untouched."
+            banner = includeInvoices
+                ? String(localized: "Zipped \(result.count) receipts and invoices into \(result.url.lastPathComponent). Your originals are untouched.")
+                : String(localized: "Zipped \(result.count) receipts into \(result.url.lastPathComponent). Your originals are untouched.")
         } else {
-            banner = "No \(includeInvoices ? "receipts or invoices" : "receipts") found for \(label)."
+            banner = includeInvoices
+                ? String(localized: "No receipts or invoices found for \(label).")
+                : String(localized: "No receipts found for \(label).")
         }
     }
 
@@ -252,7 +265,7 @@ final class AppModel: ObservableObject {
     func archiveNearDuplicates() {
         guard let root else { return }
         let outcome = BestShots.archiveOthers(photoGroups, root: root, history: history)
-        banner = "Kept the best of each group and moved \(outcome.moved) near-duplicates to “\(Cleanup.archiveFolder)”."
+        banner = String(localized: "Kept the best of each group and moved \(outcome.moved) near-duplicates to “\(Cleanup.archiveFolder)”.")
         scanCleanup()
     }
 
@@ -261,8 +274,8 @@ final class AppModel: ObservableObject {
         Task.detached {
             let result = CameraImport.importMedia(from: card, to: root)
             await MainActor.run {
-                self.banner = "Imported \(result.copied) from \(card.lastPathComponent), \(result.skipped) already there."
-                self.notify(title: "Camera import done", body: "\(result.copied) new files copied.")
+                self.banner = String(localized: "Imported \(result.copied) from \(card.lastPathComponent), \(result.skipped) already there.")
+                self.notify(title: String(localized: "Camera import done"), body: String(localized: "\(result.copied) new files copied."))
             }
         }
     }
@@ -272,14 +285,14 @@ final class AppModel: ObservableObject {
             showCommandBar = false
             if let result = Bundles.run(text, index: index, root: root, fiscalStartMonth: settings.fiscalStartMonth) {
                 lastBundle = result.url
-                banner = "Zipped \(result.count) files into \(result.url.lastPathComponent). Your originals are untouched."
+                banner = String(localized: "Zipped \(result.count) files into \(result.url.lastPathComponent). Your originals are untouched.")
             } else {
-                banner = "I could not find receipts or invoices for that. Try “bundle this month's receipts”."
+                banner = String(localized: "I could not find receipts or invoices for that. Try “bundle this month's receipts”.")
             }
             return
         }
         guard let root, let plan = Commands.plan(text, index: index, root: root) else {
-            banner = "I could not work out which files you mean."
+            banner = String(localized: "I could not work out which files you mean.")
             return
         }
         showCommandBar = false
@@ -291,7 +304,7 @@ final class AppModel: ObservableObject {
         let outcome = Commands.apply(plan, history: history)
         pendingCommand = nil
         lastCommandBatch = outcome.batchID
-        banner = "Moved \(outcome.moved) files to \(plan.destination)."
+        banner = String(localized: "Moved \(outcome.moved) files to \(plan.destination).")
         Task { await scan() }
     }
 
@@ -308,7 +321,7 @@ final class AppModel: ObservableObject {
     func archiveCleanup() {
         guard let root else { return }
         let outcome = Cleanup.archive(cleanup, root: root, history: history)
-        banner = "Moved \(outcome.moved) files to “\(Cleanup.archiveFolder)”. Nothing was deleted."
+        banner = String(localized: "Moved \(outcome.moved) files to “\(Cleanup.archiveFolder)”. Nothing was deleted.")
         scanCleanup()
     }
 
@@ -351,20 +364,20 @@ final class AppModel: ObservableObject {
         guard let root else { return }
         let outcome = Mover.apply(items, root: root, history: history)
         banner = outcome.failed.isEmpty
-            ? "Sorted \(outcome.moved) files. Undo any time from History."
-            : "Sorted \(outcome.moved) files, \(outcome.failed.count) could not be moved."
+            ? String(localized: "Sorted \(outcome.moved) files. Undo any time from History.")
+            : String(localized: "Sorted \(outcome.moved) files, \(outcome.failed.count) could not be moved.")
         Task { await scan() }
     }
 
     func undo(batch: UUID) {
         let count = Mover.undoBatch(batch, history: history)
-        banner = "Put back \(count) files under their old names."
+        banner = String(localized: "Put back \(count) files under their old names.")
         Task { await scan() }
     }
 
     func undo(entry: HistoryEntry) {
         if Mover.undo(entry, history: history) {
-            banner = "Put back \(URL(fileURLWithPath: entry.oldPath).lastPathComponent)."
+            banner = String(localized: "Put back \(URL(fileURLWithPath: entry.oldPath).lastPathComponent).")
             Task { await scan() }
         }
     }

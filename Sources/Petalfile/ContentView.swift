@@ -7,9 +7,12 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             List(Section.allCases, selection: $model.section) { section in
-                Label(section.rawValue, systemImage: section.icon).tag(section)
+                Label(LocalizedStringKey(section.rawValue), systemImage: section.icon).tag(section)
             }
             .navigationSplitViewColumnWidth(min: 160, ideal: 180)
+            .safeAreaInset(edge: .bottom) {
+                SeasonBranch().padding(.horizontal, 8).padding(.bottom, 6)
+            }
         } detail: {
             switch model.section {
             case .sort: SortView()
@@ -90,8 +93,8 @@ struct SortView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(model.root?.lastPathComponent ?? "Choose a folder").font(.title2.bold()).lineLimit(1)
-                    Text(Namer.intelligenceAvailable ? "Apple Intelligence on" : "Apple Intelligence off, using rules")
+                    Text(model.root?.lastPathComponent ?? String(localized: "Choose a folder")).font(.title2.bold()).lineLimit(1)
+                    Text(Namer.intelligenceAvailable ? String(localized: "Apple Intelligence on") : String(localized: "Apple Intelligence off, using rules"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -160,7 +163,7 @@ struct PlanRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Toggle("", isOn: $item.isSelected).labelsHidden().disabled(item.skipReason != nil)
+            Toggle("Include in sort", isOn: $item.isSelected).labelsHidden().disabled(item.skipReason != nil)
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.oldName).font(.caption).foregroundStyle(.secondary).strikethrough(item.renamed && item.skipReason == nil)
                 if item.skipReason == nil {
@@ -171,11 +174,12 @@ struct PlanRow: View {
             }
             Spacer()
             if item.skipReason == nil {
-                Label(item.folderPath.isEmpty ? "Stays here" : item.folderPath, systemImage: "folder")
+                Label(item.folderPath.isEmpty ? String(localized: "Stays here") : item.folderPath, systemImage: "folder")
                     .font(.caption).padding(.horizontal, 8).padding(.vertical, 3)
                     .background(.quaternary, in: Capsule())
                 Button { showWhy.toggle() } label: { Image(systemName: "questionmark.circle") }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Why this name?")
                     .popover(isPresented: $showWhy) { Text(item.why).padding().frame(width: 280) }
             }
         }
@@ -260,8 +264,8 @@ struct SearchView: View {
                 .padding().frame(maxWidth: .infinity, alignment: .leading).background(.thinMaterial)
             }
             if model.hits.isEmpty {
-                ContentUnavailableView(model.query.isEmpty ? "Search your files" : "No matches", systemImage: "magnifyingglass",
-                                       description: Text(model.root == nil ? "Choose a folder on the Sort page first." : "\(model.index.docs.count) files indexed."))
+                ContentUnavailableView(model.query.isEmpty ? String(localized: "Search your files") : String(localized: "No matches"), systemImage: "magnifyingglass",
+                                       description: Text(model.root == nil ? String(localized: "Choose a folder on the Sort page first.") : String(localized: "\(model.index.docs.count) files indexed.")))
             } else {
                 List(model.hits) { hit in
                     HStack {
@@ -315,10 +319,10 @@ struct CleanupView: View {
                     ForEach(CleanupKind.allCases, id: \.self) { kind in
                         let group = model.cleanup.indices.filter { model.cleanup[$0].kind == kind }
                         if !group.isEmpty {
-                            SwiftUI.Section(kind.rawValue) {
+                            SwiftUI.Section(LocalizedStringKey(kind.rawValue)) {
                                 ForEach(group, id: \.self) { index in
                                     HStack {
-                                        Toggle("", isOn: $model.cleanup[index].isSelected).labelsHidden()
+                                        Toggle("Move aside", isOn: $model.cleanup[index].isSelected).labelsHidden()
                                         VStack(alignment: .leading) {
                                             Text(model.cleanup[index].url.lastPathComponent)
                                             Text(model.cleanup[index].reason).font(.caption).foregroundStyle(.secondary)
@@ -349,7 +353,7 @@ struct RulesView: View {
                 Text("Rules in plain words").font(.title2.bold())
                 Picker("Financial year starts in", selection: $model.settings.fiscalStartMonth) {
                     ForEach(1...12, id: \.self) { month in
-                        Text(month == 1 ? "January (calendar year)" : Calendar.current.monthSymbols[month - 1]).tag(month)
+                        Text(month == 1 ? String(localized: "January (calendar year)") : Calendar.current.monthSymbols[month - 1]).tag(month)
                     }
                 }
                 .frame(width: 340)
@@ -372,13 +376,13 @@ struct RulesView: View {
                     if model.settings.rules.isEmpty { Text("None yet.").foregroundStyle(.secondary) }
                     ForEach($model.settings.rules) { $rule in
                         HStack {
-                            Toggle("", isOn: $rule.enabled).labelsHidden()
+                            Toggle("Rule enabled", isOn: $rule.enabled).labelsHidden()
                             VStack(alignment: .leading) {
                                 Text(rule.text)
                                 Text(describe(rule)).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button(role: .destructive) { model.removeRule(rule.id) } label: { Image(systemName: "trash") }.buttonStyle(.plain)
+                            Button(role: .destructive) { model.removeRule(rule.id) } label: { Image(systemName: "trash") }.buttonStyle(.plain).accessibilityLabel("Delete rule")
                         }
                     }
                 }

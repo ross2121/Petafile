@@ -14,7 +14,7 @@ struct CollectionsView: View {
                 Spacer()
                 Menu("Bundle receipts") {
                     ForEach(periods, id: \.label) { period in
-                        Button(period.label) { model.bundleReceipts(label: period.label, range: period.range, includeInvoices: false) }
+                        Button(period.display) { model.bundleReceipts(label: period.label, range: period.range, includeInvoices: false) }
                     }
                     Divider()
                     Button("Receipts and invoices, this month") {
@@ -27,7 +27,7 @@ struct CollectionsView: View {
             Divider()
             if model.trips.isEmpty && model.studies.isEmpty && model.memories.isEmpty {
                 ContentUnavailableView("Nothing grouped yet", systemImage: "rectangle.stack",
-                                       description: Text(model.index.indexing ? "Reading your files." : "Tickets and bookings become trips, notes on one topic become studies, and days with several photos become memories."))
+                                       description: Text(model.index.indexing ? String(localized: "Reading your files.") : String(localized: "Tickets and bookings become trips, notes on one topic become studies, and days with several photos become memories.")))
             } else {
                 List {
                     group("Trips", model.trips, icon: "airplane")
@@ -47,7 +47,7 @@ struct CollectionsView: View {
         }
     }
 
-    var periods: [(label: String, range: ClosedRange<Date>?)] {
+    var periods: [(label: String, display: String, range: ClosedRange<Date>?)] {
         let cal = Calendar.current
         let now = Date()
         func span(_ c: Calendar.Component, _ offset: Int) -> ClosedRange<Date>? {
@@ -58,16 +58,18 @@ struct CollectionsView: View {
         let fyStartYear = cal.component(.month, from: now) >= start ? cal.component(.year, from: now) : cal.component(.year, from: now) - 1
         let fyLabel = FiscalYear.label(for: now, startMonth: start)
         return [
-            ("This month", span(.month, 0)),
-            ("Last month", span(.month, -1)),
-            ("This year", span(.year, 0)),
-            (start > 1 ? "This financial year (\(fyLabel))" : "Tax year \(fyLabel)", FiscalYear.range(startYear: fyStartYear, startMonth: start)),
-            ("Last financial year", FiscalYear.range(startYear: fyStartYear - 1, startMonth: start)),
+            ("This month", String(localized: "This month"), span(.month, 0)),
+            ("Last month", String(localized: "Last month"), span(.month, -1)),
+            ("This year", String(localized: "This year"), span(.year, 0)),
+            (start > 1 ? "This financial year (\(fyLabel))" : "Tax year \(fyLabel)",
+             start > 1 ? String(localized: "This financial year (\(fyLabel))") : String(localized: "Tax year \(fyLabel)"),
+             FiscalYear.range(startYear: fyStartYear, startMonth: start)),
+            ("Last financial year", String(localized: "Last financial year"), FiscalYear.range(startYear: fyStartYear - 1, startMonth: start)),
         ]
     }
 
     @ViewBuilder
-    func group(_ title: String, _ items: [DocCollection], icon: String) -> some View {
+    func group(_ title: LocalizedStringKey, _ items: [DocCollection], icon: String) -> some View {
         if !items.isEmpty {
             SwiftUI.Section(title) {
                 ForEach(items) { item in
@@ -87,11 +89,11 @@ struct CollectionsView: View {
     }
 
     func subtitle(_ item: DocCollection) -> String {
-        var parts = ["\(item.docs.count) files"]
+        var parts = [String(localized: "\(item.docs.count) files")]
         if let start = item.start, let end = item.end {
             let f = DateFormatter()
             f.dateStyle = .medium
-            parts.append(Calendar.current.isDate(start, inSameDayAs: end) ? f.string(from: start) : "\(f.string(from: start)) to \(f.string(from: end))")
+            parts.append(Calendar.current.isDate(start, inSameDayAs: end) ? f.string(from: start) : String(localized: "\(f.string(from: start)) to \(f.string(from: end))"))
         }
         return parts.joined(separator: " · ")
     }

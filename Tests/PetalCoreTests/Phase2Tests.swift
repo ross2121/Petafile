@@ -871,3 +871,64 @@ final class OperationsTests: XCTestCase {
         XCTAssertEqual(Operations.loadSettings(defaults: suite).fiscalStartMonth, 4)
     }
 }
+
+final class PolishTests: XCTestCase {
+    func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12) -> Date { Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: h))! }
+
+    func testSeasonsAndHemispheres() {
+        XCTAssertEqual(Season.current(date(2026, 4, 10)), .spring)
+        XCTAssertEqual(Season.current(date(2026, 7, 1)), .summer)
+        XCTAssertEqual(Season.current(date(2026, 10, 31)), .autumn)
+        XCTAssertEqual(Season.current(date(2026, 12, 14)), .winter)
+        XCTAssertEqual(Season.current(date(2026, 1, 2)), .winter)
+        XCTAssertEqual(Season.current(date(2026, 12, 14), southernHemisphere: true), .summer)
+        XCTAssertEqual(Season.current(date(2026, 4, 10), southernHemisphere: true), .autumn)
+    }
+
+    func testChimeIsAudibleSoftAndClickFree() throws {
+        let s = Chime.samples()
+        XCTAssertEqual(s.count, Int(0.42 * 44_100))
+        let peak = s.map(abs).max() ?? 0
+        XCTAssertGreaterThan(peak, 0.2)
+        XCTAssertLessThan(peak, 0.95)
+        XCTAssertLessThan(abs(s.last ?? 1), 0.001)
+        XCTAssertLessThan(abs(s.first ?? 1), 0.01)
+        let rms = (s.map { $0 * $0 }.reduce(0, +) / Float(s.count)).squareRoot()
+        XCTAssertGreaterThan(rms, 0.02)
+
+        let wav = Chime.wav()
+        XCTAssertEqual(String(decoding: wav.prefix(4), as: UTF8.self), "RIFF")
+        XCTAssertEqual(String(decoding: wav[8..<12], as: UTF8.self), "WAVE")
+        XCTAssertEqual(wav.count, 44 + s.count * 2)
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("chime.wav")
+        try wav.write(to: file)
+        let audio = try AVAudioFile(forReading: file)
+        XCTAssertEqual(Int(audio.length), s.count)
+        XCTAssertEqual(audio.fileFormat.sampleRate, 44_100)
+    }
+
+    func testQuietPolicy() {
+        var p = QuietPolicy()
+        XCTAssertTrue(p.isQuiet(focused: true))
+        XCTAssertFalse(p.isQuiet(focused: false))
+        p.quietDuringFocus = false
+        XCTAssertFalse(p.isQuiet(focused: true))
+        p.quietHoursEnabled = true
+        XCTAssertTrue(p.isQuiet(focused: false, at: date(2026, 5, 1, 23)))
+        XCTAssertTrue(p.isQuiet(focused: false, at: date(2026, 5, 1, 3)))
+        XCTAssertFalse(p.isQuiet(focused: false, at: date(2026, 5, 1, 12)))
+        p.quietFromHour = 13; p.quietToHour = 15
+        XCTAssertTrue(p.isQuiet(focused: false, at: date(2026, 5, 1, 14)))
+        XCTAssertFalse(p.isQuiet(focused: false, at: date(2026, 5, 1, 16)))
+    }
+}
+
+final class FocusGuardTests: XCTestCase {
+    func testFocusCheckNeverCrashesWithoutUsageDescription() async {
+        XCTAssertFalse(FocusMonitor.canAsk)
+        await FocusMonitor.requestAccess()
+        XCTAssertFalse(FocusMonitor.isFocused)
+    }
+}
