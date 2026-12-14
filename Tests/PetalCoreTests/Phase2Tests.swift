@@ -543,3 +543,120 @@ final class ImportTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: mail.appendingPathComponent("Setup.dmg").path))
     }
 }
+
+final class CommandTests: XCTestCase {
+    func middleOfLastMonth() -> Date {
+        let cal = Calendar.current
+        let start = cal.dateInterval(of: .month, for: cal.date(byAdding: .month, value: -1, to: Date())!)!.start
+        return cal.date(byAdding: .day, value: 14, to: start)!
+    }
+
+    func setMTime(_ url: URL, _ date: Date) {
+        let t = Int(date.timeIntervalSince1970)
+        var times = [timeval(tv_sec: t, tv_usec: 0), timeval(tv_sec: t, tv_usec: 0)]
+        utimes(url.path, &times)
+    }
+
+    func testParse() {
+        XCTAssertEqual(Commands.parse("Move last month's receipts to Taxes")?.destination, "Taxes")
+        XCTAssertEqual(Commands.parse("put all pdf invoices into the Work/Billing folder.")?.destination, "Work/Billing")
+        XCTAssertEqual(Commands.parse("archive old screenshots")?.destination, "Old files/Archived")
+        XCTAssertNil(Commands.parse("what did the trip cost"))
+        XCTAssertFalse(Commands.looksLikeCommand("flight to Tokyo"))
+    }
+
+    func testBulkMovePreviewApplyAndUndo() async throws {
+        let dir = try makeTempDir()
+        let store = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: store) }
+        let last = middleOfLastMonth()
+        let receipts = ["r1.pdf", "r2.pdf"].map { dir.appendingPathComponent($0) }
+        for (i, url) in receipts.enumerated() {
+            writeTextPDF(["Shop \(i)", "Receipt", "Thank you for your purchase", "Total $\(10 + i).00"], to: url)
+            setMTime(url, last)
+        }
+        let thisMonth = dir.appendingPathComponent("r3.pdf")
+        writeTextPDF(["Shop 3", "Receipt", "Thank you for your purchase", "Total $30.00"], to: thisMonth)
+        let invoice = dir.appendingPathComponent("inv.pdf")
+        writeTextPDF(["Nimbus", "Invoice", "Bill to: me", "Amount due $99.00"], to: invoice)
+        setMTime(invoice, last)
+
+        let index = SearchIndex(storeURL: store.appendingPathComponent("i.json"))
+        await index.update(root: dir)
+
+        let plan = try XCTUnwrap(Commands.plan("Move last month's receipts to Taxes", index: index, root: dir))
+        XCTAssertEqual(Set(plan.moves.map { $0.from.lastPathComponent }), ["r1.pdf", "r2.pdf"])
+        XCTAssertEqual(plan.destination, "Taxes")
+        for url in receipts + [thisMonth, invoice] { XCTAssertTrue(FileManager.default.fileExists(atPath: url.path)) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("Taxes").path))
+
+        let history = History(storeURL: store.appendingPathComponent("h.json"))
+        let outcome = Commands.apply(plan, history: history)
+        XCTAssertEqual(outcome.moved, 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("Taxes/r1.pdf").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: thisMonth.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: invoice.path))
+
+        XCTAssertEqual(Mover.undoBatch(outcome.batchID, history: history), 2)
+        for url in receipts { XCTAssertTrue(FileManager.default.fileExists(atPath: url.path)) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("Taxes").path))
+    }
+
+    func testRefusesTooBroadAndDeselectedAreSkipped() async throws {
+        let dir = try makeTempDir()
+        let store = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: store) }
+        try "alpha notes about gardening plans".write(to: dir.appendingPathComponent("garden.txt"), atomically: true, encoding: .utf8)
+        try "beta notes about gardening tools".write(to: dir.appendingPathComponent("tools.txt"), atomically: true, encoding: .utf8)
+        let index = SearchIndex(storeURL: store.appendingPathComponent("i.json"))
+        await index.update(root: dir)
+
+        XCTAssertNil(Commands.plan("move files to Stuff", index: index, root: dir))
+
+        var plan = try XCTUnwrap(Commands.plan("move gardening notes to Hobbies", index: index, root: dir))
+        XCTAssertEqual(plan.moves.count, 2)
+        plan.moves[0].isSelected = false
+        let kept = plan.moves[0].from
+        let history = History(storeURL: store.appendingPathComponent("h.json"))
+        XCTAssertEqual(Commands.apply(plan, history: history).moved, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path))
+
+        let none = try XCTUnwrap(Commands.plan("move quantum chromodynamics to Physics", index: index, root: dir))
+        XCTAssertTrue(none.moves.isEmpty)
+    }
+
+    func testStrictSearchIsNotFuzzy() async throws {
+        let dir = try makeTempDir()
+        let store = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: store) }
+        writeTextPDF(["ANA boarding pass", "Flight NH 211 to Tokyo"], to: dir.appendingPathComponent("Boarding pass.pdf"))
+        let index = SearchIndex(storeURL: store.appendingPathComponent("i.json"))
+        await index.update(root: dir)
+        XCTAssertFalse(index.search("airplane", strict: false).isEmpty)
+        XCTAssertTrue(index.search("airplane", strict: true).isEmpty)
+        XCTAssertEqual(index.search("tokyo", strict: true).count, 1)
+        XCTAssertEqual(index.search("boarding passes", strict: true).count, 1)
+    }
+}
+
+final class SummaryTests: XCTestCase {
+    func testSummaryHasThreePointsAndFallbackWorks() async throws {
+        let text = "Nimbus Cloud Services raised the price of the Pro plan from $12 to $15 per month starting 1 January. Existing customers keep the old price until March. The company also added a free tier with 5 GB of storage. Support hours are unchanged and remain weekdays from 9 to 5."
+        let summary = await Summarizer.summarize(text)
+        print("SUMMARY:", summary.usedIntelligence, summary.title, summary.points)
+        XCTAssertFalse(summary.points.isEmpty)
+        XCTAssertLessThanOrEqual(summary.points.count, 3)
+        let fallback = Summarizer.extractive(text, title: "T")
+        XCTAssertEqual(fallback.points.count, 3)
+        XCTAssertTrue(fallback.points[0].contains("Pro plan"))
+    }
+
+    func testTranslate() async throws {
+        try XCTSkipUnless(Namer.intelligenceAvailable)
+        let out = await Summarizer.translate("The invoice of $138.80 is due on 2026-10-02.", to: "Spanish")
+        print("TRANSLATION:", out?.text ?? "nil", out?.figuresKept as Any)
+        let result = try XCTUnwrap(out)
+        XCTAssertNotEqual(result.text, "The invoice of $138.80 is due on 2026-10-02.")
+        XCTAssertEqual(result.figuresKept, result.text.contains("138.80"))
+    }
+}

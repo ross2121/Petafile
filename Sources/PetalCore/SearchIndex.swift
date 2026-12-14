@@ -11,6 +11,7 @@ public struct IndexedDoc: Codable, Identifiable {
     public var modified: Date
     public var vector: Data?
     public var segments: [TranscriptSegment]? = nil
+    public var paper: PaperType? = nil
 }
 
 public struct SearchHit: Identifiable {
@@ -130,7 +131,9 @@ public final class SearchIndex: ObservableObject {
         }
         let snippet = String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(1200))
         let label = url.deletingPathExtension().lastPathComponent
-        return IndexedDoc(path: url.path, name: url.lastPathComponent, kind: kind, snippet: snippet, modified: modified, vector: vector(for: label + ". " + snippet), segments: segments)
+        let detected = text.isEmpty ? PaperType.unknown : Extractor.extract(text).paper
+        let paper: PaperType? = detected == .unknown ? nil : detected
+        return IndexedDoc(path: url.path, name: url.lastPathComponent, kind: kind, snippet: snippet, modified: modified, vector: vector(for: label + ". " + snippet), segments: segments, paper: paper)
     }
 
     static let kindWords: [String: Set<FileKind>] = [
@@ -144,6 +147,7 @@ public final class SearchIndex: ObservableObject {
     static let stop: Set<String> = ["the", "a", "an", "of", "to", "for", "my", "in", "on", "and", "or", "from", "with", "find", "show", "me", "all", "files", "file", "that", "i", "is", "was", "what"]
 
     public static func parse(_ query: String, now: Date = Date()) -> ParsedQuery {
+        let query = query.replacingOccurrences(of: "’s", with: "").replacingOccurrences(of: "'s", with: "")
         var remaining = query
         var range: ClosedRange<Date>?
         if let (found, matched) = relativeRange(in: query, now: now) {
@@ -251,8 +255,28 @@ public final class SearchIndex: ObservableObject {
         return tokens.contains { token in token.count >= 4 && (token.hasPrefix(word) || word.hasPrefix(token)) }
     }
 
-    public func search(_ query: String, limit: Int = 30, now: Date = Date()) -> [SearchHit] {
+    static func strictMatch(_ term: String, doc: IndexedDoc, name: Set<String>, body: Set<String>) -> Bool {
+        let key = RuleParser.normalize(term)
+        if let row = RuleParser.table.first(where: { $0.names.contains(key) }) {
+            if let paper = doc.paper, row.papers.contains(paper) { return true }
+            if row.kinds.contains(doc.kind) { return true }
+        }
+        return matches(term, in: name) || matches(term, in: body)
+    }
+
+    public func search(_ query: String, limit: Int = 30, now: Date = Date(), strict: Bool = false) -> [SearchHit] {
         let parsed = Self.parse(query, now: now)
+        if strict {
+            var found: [SearchHit] = []
+            for doc in docs.values {
+                if !parsed.kinds.isEmpty && !parsed.kinds.contains(doc.kind) { continue }
+                if let range = parsed.range, !range.contains(doc.modified) { continue }
+                let name = Self.tokens(doc.name), body = Self.tokens(doc.snippet)
+                guard parsed.terms.allSatisfy({ Self.strictMatch($0, doc: doc, name: name, body: body) }) else { continue }
+                found.append(SearchHit(doc: doc, score: 1))
+            }
+            return Array(found.sorted { $0.doc.modified > $1.doc.modified }.prefix(limit))
+        }
         let queryVector = Self.vector(for: parsed.meaning).map(Self.floats)
         let expanded = parsed.terms.map { Self.expand($0) }
         var hits: [SearchHit] = []

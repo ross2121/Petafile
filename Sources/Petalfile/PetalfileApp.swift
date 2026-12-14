@@ -39,6 +39,11 @@ struct PetalfileApp: App {
                 .frame(minWidth: 900, minHeight: 600)
         }
         .windowToolbarStyle(.unified)
+        .commands {
+            CommandMenu("Go") {
+                Button("Command Bar") { model.showCommandBar.toggle() }.keyboardShortcut("k", modifiers: .command)
+            }
+        }
 
         MenuBarExtra("Petalfile", systemImage: "leaf") {
             Toggle("Auto-sort \(model.root?.lastPathComponent ?? "")", isOn: $model.autoSort).disabled(model.root == nil)

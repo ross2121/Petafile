@@ -13,13 +13,38 @@ struct ContentView: View {
         } detail: {
             switch model.section {
             case .sort: SortView()
+            case .browse: BrowseView(index: model.index)
             case .search: SearchView()
             case .cleanup: CleanupView()
             case .rules: RulesView()
             case .history: HistoryView()
             }
         }
+        .overlay(alignment: .top) {
+            if model.showCommandBar {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.25).ignoresSafeArea().onTapGesture { model.showCommandBar = false }
+                    CommandBar().padding(.top, 70)
+                }
+            }
+        }
+        .sheet(item: Binding(get: { model.pendingCommand.map { PlanBox(plan: $0) } }, set: { if $0 == nil { model.pendingCommand = nil } })) { box in
+            CommandPreviewSheet(plan: box.plan)
+        }
+        .sheet(item: Binding(get: { model.summaryTarget.map { URLBox(url: $0) } }, set: { if $0 == nil { model.summaryTarget = nil } })) { box in
+            SummarySheet(url: box.url)
+        }
     }
+}
+
+struct PlanBox: Identifiable {
+    var plan: CommandPlan
+    var id: UUID { plan.moves.first?.id ?? UUID() }
+}
+
+struct URLBox: Identifiable {
+    var url: URL
+    var id: String { url.path }
 }
 
 struct SortView: View {
@@ -50,6 +75,7 @@ struct SortView: View {
                     Text(banner)
                     Spacer()
                     if !model.lastAutoSorted.isEmpty { Button("Undo") { model.undoLastAutoSort() } }
+                    if model.lastCommandBatch != nil { Button("Undo command") { model.undoLastCommand() } }
                 }
                 .padding(8).background(.thinMaterial)
             }

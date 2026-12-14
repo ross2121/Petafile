@@ -5,6 +5,7 @@ import UserNotifications
 
 enum Section: String, CaseIterable, Identifiable {
     case sort = "Sort"
+    case browse = "Browse"
     case search = "Search"
     case cleanup = "Clean Up"
     case rules = "Rules"
@@ -15,6 +16,7 @@ enum Section: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .sort: return "leaf"
+        case .browse: return "folder"
         case .search: return "magnifyingglass"
         case .cleanup: return "sparkles"
         case .rules: return "text.badge.checkmark"
@@ -52,6 +54,10 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(Array(enabledSources), forKey: "sources"); configureAutoSort() }
     }
     private var extraSorters: [AutoSorter] = []
+    @Published var lastCommandBatch: UUID?
+    @Published var showCommandBar = false
+    @Published var pendingCommand: CommandPlan?
+    @Published var summaryTarget: URL?
     @Published var ruleDraft = ""
     @Published var ruleError: String?
     let history = History()
@@ -226,6 +232,30 @@ final class AppModel: ObservableObject {
                 self.notify(title: "Camera import done", body: "\(result.copied) new files copied.")
             }
         }
+    }
+
+    func prepare(command text: String) {
+        guard let root, let plan = Commands.plan(text, index: index, root: root) else {
+            banner = "I could not work out which files you mean."
+            return
+        }
+        showCommandBar = false
+        pendingCommand = plan
+    }
+
+    func confirmCommand() {
+        guard let plan = pendingCommand else { return }
+        let outcome = Commands.apply(plan, history: history)
+        pendingCommand = nil
+        lastCommandBatch = outcome.batchID
+        banner = "Moved \(outcome.moved) files to \(plan.destination)."
+        Task { await scan() }
+    }
+
+    func undoLastCommand() {
+        guard let batch = lastCommandBatch else { return }
+        undo(batch: batch)
+        lastCommandBatch = nil
     }
 
     func requestSystemAccess() {
