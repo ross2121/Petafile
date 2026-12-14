@@ -1,0 +1,133 @@
+import Foundation
+import FoundationModels
+
+@Generable
+struct PaperFacts {
+    @Guide(description: "The organisation, shop or person the document is from, as printed. Empty if unknown.")
+    var sender: String
+    @Guide(description: "A short title for what the document is, two to five words, no dates or amounts.")
+    var title: String
+}
+
+public struct NamingStyle: Codable, Equatable {
+    public var dateAtStart: Bool
+    public var onlyUnclear: Bool
+
+    public init(dateAtStart: Bool = false, onlyUnclear: Bool = true) {
+        self.dateAtStart = dateAtStart
+        self.onlyUnclear = onlyUnclear
+    }
+}
+
+public struct Naming {
+    public var name: String
+    public var why: String
+    public var paper: PaperType
+    public var usedIntelligence: Bool
+}
+
+public enum Namer {
+    public static var intelligenceAvailable: Bool {
+        if case .available = SystemLanguageModel.default.availability { return true }
+        return false
+    }
+
+    static let unclearPatterns: [NSRegularExpression] = [
+        "^img[_-]?\\d+", "^dsc[_-]?\\d+", "^pxl_", "^screenshot", "^screen shot", "^download", "^untitled", "^document", "^scan",
+        "^new recording", "^\\d+$", "^[0-9a-f\\-]{16,}$", "^copy of", "^file", "^invoice$", "^receipt$", "^image", "^photo", "\\(\\d+\\)$",
+    ].map { try! NSRegularExpression(pattern: $0, options: .caseInsensitive) }
+
+    public static func isUnclear(_ stem: String) -> Bool {
+        let range = NSRange(location: 0, length: (stem as NSString).length)
+        return unclearPatterns.contains { $0.firstMatch(in: stem, range: range) != nil }
+    }
+
+    public static func sanitize(_ name: String) -> String {
+        var cleaned = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        cleaned = String(cleaned.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
+        cleaned = cleaned.replacingOccurrences(of: "  ", with: " ").trimmingCharacters(in: CharacterSet(charactersIn: ". ").union(.whitespaces))
+        return String(cleaned.prefix(120))
+    }
+
+    static func dateString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter.string(from: date)
+    }
+
+    public static func name(url: URL, kind: FileKind, text: String, fileDate: Date, style: NamingStyle) async -> Naming {
+        let ext = url.pathExtension
+        let stem = url.deletingPathExtension().lastPathComponent
+        let facts = Extractor.extract(text)
+        let hasText = text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 20
+
+        if style.onlyUnclear && !isUnclear(stem) {
+            return Naming(name: url.lastPathComponent, why: "Already has a clear name, so it was left as it is.", paper: facts.paper, usedIntelligence: false)
+        }
+
+        guard hasText else {
+            return Naming(name: fallbackName(stem: stem, kind: kind, date: fileDate, ext: ext, style: style), why: "Nothing readable inside, so the name comes from the file's kind and date.", paper: facts.paper, usedIntelligence: false)
+        }
+
+        var sender = facts.sender
+        var title = facts.paper == .unknown ? "" : facts.paper.label
+        var used = false
+        if intelligenceAvailable, let ai = await askModel(text) {
+            if !ai.sender.isEmpty { sender = ai.sender }
+            if !ai.title.isEmpty { title = ai.title }
+            used = true
+        }
+
+        if title.isEmpty && (kind == .image || kind == .screenshot || kind == .photo) {
+            title = kind == .screenshot ? "Screenshot" : "Image"
+        }
+        if title.isEmpty { title = kind == .pdf ? "Document" : "Note" }
+
+        var parts: [String] = []
+        if let sender, !sender.isEmpty, !title.lowercased().contains(sender.lowercased()) { parts.append(sender) }
+        parts.append(title)
+        if let amount = facts.amount, [.invoice, .receipt, .bill, .bankStatement, .payslip].contains(facts.paper) {
+            parts.append("\(facts.currencySymbol ?? "")\(amount)")
+        }
+        let date = facts.date ?? fileDate
+        let body = parts.joined(separator: " ")
+        let full = style.dateAtStart ? "\(dateString(date)) \(body)" : "\(body) \(dateString(date))"
+        let final = sanitize(full) + (ext.isEmpty ? "" : ".\(ext)")
+
+        var why = "Read the text: "
+        var read: [String] = []
+        if let sender, !sender.isEmpty { read.append("sender \(sender)") }
+        if facts.paper != .unknown { read.append("looks like a \(facts.paper.label.lowercased())") }
+        if let amount = facts.amount { read.append("amount \(facts.currencySymbol ?? "")\(amount)") }
+        if let d = facts.date { read.append("dated \(dateString(d))") }
+        why += read.isEmpty ? "no clear details, so the file's own date was used." : read.joined(separator: ", ") + "."
+        return Naming(name: final, why: why, paper: facts.paper, usedIntelligence: used)
+    }
+
+    static func fallbackName(stem: String, kind: FileKind, date: Date, ext: String, style: NamingStyle) -> String {
+        let label: String
+        switch kind {
+        case .screenshot: label = "Screenshot"
+        case .photo: label = "Photo"
+        case .image: label = "Image"
+        case .recording: label = "Recording"
+        case .audio: label = "Audio"
+        case .video: label = "Video"
+        default: label = stem
+        }
+        let body = isUnclear(stem) ? label : stem
+        let full = style.dateAtStart ? "\(dateString(date)) \(body)" : "\(body) \(dateString(date))"
+        return sanitize(full) + (ext.isEmpty ? "" : ".\(ext)")
+    }
+
+    static func askModel(_ text: String) async -> PaperFacts? {
+        let session = LanguageModelSession(instructions: "You read the text of a scanned or digital document and say who it is from and what it is. Use only what is printed. Never invent details.")
+        do {
+            let response = try await session.respond(to: "Document text:\n\(String(text.prefix(3000)))", generating: PaperFacts.self)
+            return response.content
+        } catch {
+            return nil
+        }
+    }
+}

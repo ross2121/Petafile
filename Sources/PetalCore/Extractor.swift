@@ -1,0 +1,182 @@
+import Foundation
+
+public enum PaperType: String, Codable, CaseIterable {
+    case invoice, receipt, bill, bankStatement, taxDocument, ticket, booking, contract, payslip
+    case resume, medical, insurance, identity, letter, manual, notes, unknown
+
+    public var label: String {
+        switch self {
+        case .invoice: return "Invoice"
+        case .receipt: return "Receipt"
+        case .bill: return "Bill"
+        case .bankStatement: return "Bank statement"
+        case .taxDocument: return "Tax document"
+        case .ticket: return "Ticket"
+        case .booking: return "Booking"
+        case .contract: return "Contract"
+        case .payslip: return "Payslip"
+        case .resume: return "Resume"
+        case .medical: return "Medical"
+        case .insurance: return "Insurance"
+        case .identity: return "ID"
+        case .letter: return "Letter"
+        case .manual: return "Manual"
+        case .notes: return "Notes"
+        case .unknown: return "Document"
+        }
+    }
+
+    public var folder: String {
+        switch self {
+        case .invoice, .receipt, .bill, .bankStatement, .payslip: return "Finance"
+        case .taxDocument: return "Tax"
+        case .ticket, .booking: return "Travel"
+        case .contract: return "Contracts"
+        case .resume: return "Work"
+        case .medical, .insurance: return "Health"
+        case .identity: return "Identity"
+        case .letter, .notes: return "Documents"
+        case .manual: return "Manuals"
+        case .unknown: return "Documents"
+        }
+    }
+}
+
+public struct Extracted {
+    public var paper: PaperType
+    public var amount: String?
+    public var currencySymbol: String?
+    public var date: Date?
+    public var sender: String?
+    public var languages: [String]
+}
+
+public enum Extractor {
+    static let keywords: [(PaperType, [String])] = [
+        (.payslip, ["payslip", "pay slip", "salary slip", "net pay", "gehaltsabrechnung", "給与明細"]),
+        (.bankStatement, ["account statement", "bank statement", "statement period", "opening balance", "closing balance", "kontoauszug", "extracto bancario"]),
+        (.taxDocument, ["form 16", "w-2", "1099", "tax return", "income tax", "assessment year", "steuerbescheid", "gst", "tax invoice no", "itr"]),
+        (.ticket, ["boarding pass", "e-ticket", "eticket", "departure", "gate", "flight", "pnr", "seat"]),
+        (.booking, ["booking confirmation", "reservation", "check-in", "check-out", "confirmation number", "itinerary"]),
+        (.insurance, ["policy number", "premium", "insured", "coverage", "claim"]),
+        (.medical, ["prescription", "diagnosis", "patient", "lab report", "dosage", "clinic", "hospital"]),
+        (.identity, ["passport", "driver license", "driving licence", "aadhaar", "date of birth", "national id"]),
+        (.contract, ["agreement", "hereby", "terms and conditions", "parties", "witnesseth", "signature"]),
+        (.resume, ["curriculum vitae", "resume", "work experience", "education", "skills"]),
+        (.receipt, ["receipt", "thank you for your purchase", "payment received", "paid", "change due", "cash"]),
+        (.invoice, ["invoice", "bill to", "amount due", "due date", "invoice no", "rechnung", "factura"]),
+        (.bill, ["electricity", "water bill", "gas bill", "utility", "meter", "units consumed", "your bill", "bill date", "statement of charges"]),
+        (.manual, ["user manual", "user guide", "installation guide", "quick start"]),
+        (.notes, ["meeting notes", "agenda", "action items", "minutes"]),
+    ]
+
+    public static func extract(_ text: String) -> Extracted {
+        let lower = text.lowercased()
+        var scores: [PaperType: Int] = [:]
+        for (type, words) in keywords {
+            for word in words where lower.contains(word) { scores[type, default: 0] += 1 }
+        }
+        let best = scores.max { $0.value < $1.value }
+        let paper: PaperType = (best?.value ?? 0) > 0 ? best!.key : .unknown
+        let money = amount(in: text)
+        return Extracted(
+            paper: paper,
+            amount: money?.value,
+            currencySymbol: money?.symbol,
+            date: date(in: text),
+            sender: sender(in: text),
+            languages: languages(of: text)
+        )
+    }
+
+    static let amountPattern = try! NSRegularExpression(
+        pattern: #"(?:(?<sym>[$€£₹¥])\s?|(?<code>USD|EUR|GBP|INR|JPY|Rs\.?)\s?)(?<num>\d{1,3}(?:[, ]\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"#
+    )
+
+    static func amount(in text: String) -> (symbol: String, value: String)? {
+        let ns = text as NSString
+        let matches = amountPattern.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        var candidates: [(symbol: String, value: String, number: Double, priority: Int)] = []
+        for match in matches {
+            let symRange = match.range(withName: "sym")
+            let codeRange = match.range(withName: "code")
+            let numRange = match.range(withName: "num")
+            guard numRange.location != NSNotFound else { continue }
+            var symbol = symRange.location != NSNotFound ? ns.substring(with: symRange) : ""
+            if symbol.isEmpty, codeRange.location != NSNotFound {
+                switch ns.substring(with: codeRange).lowercased().prefix(2) {
+                case "us": symbol = "$"
+                case "eu": symbol = "€"
+                case "gb": symbol = "£"
+                case "in", "rs": symbol = "₹"
+                case "jp": symbol = "¥"
+                default: symbol = ""
+                }
+            }
+            let raw = ns.substring(with: numRange)
+            let normalized = raw.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "")
+            guard let number = Double(normalized) else { continue }
+            let contextStart = max(0, match.range.location - 40)
+            let context = ns.substring(with: NSRange(location: contextStart, length: match.range.location - contextStart)).lowercased()
+            var priority = 0
+            for hint in ["grand total", "total due", "amount due", "balance due", "total", "amount", "net payable", "payable"] where context.contains(hint) {
+                priority = max(priority, hint.hasPrefix("grand") || hint.contains("due") || hint.contains("payable") ? 3 : 2)
+            }
+            candidates.append((symbol, formatted(number), number, priority))
+        }
+        guard !candidates.isEmpty else { return nil }
+        let top = candidates.max { lhs, rhs in
+            lhs.priority != rhs.priority ? lhs.priority < rhs.priority : lhs.number < rhs.number
+        }!
+        return (top.symbol, top.value)
+    }
+
+    static func formatted(_ number: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        formatter.locale = Locale(identifier: "en_US")
+        return formatter.string(from: NSNumber(value: number)) ?? String(number)
+    }
+
+    static func date(in text: String) -> Date? {
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) else { return nil }
+        let sample = String(text.prefix(4000))
+        let range = NSRange(location: 0, length: (sample as NSString).length)
+        let now = Date()
+        let floor = Calendar.current.date(byAdding: .year, value: -15, to: now) ?? now
+        let ceiling = Calendar.current.date(byAdding: .year, value: 1, to: now) ?? now
+        let dates = detector.matches(in: sample, range: range).compactMap(\.date).filter { $0 > floor && $0 < ceiling }
+        return dates.first
+    }
+
+    static let genericLead: Set<String> = [
+        "invoice", "receipt", "bill", "statement", "page", "tax invoice", "date", "total", "amount", "customer copy", "original",
+    ]
+
+    static func sender(in text: String) -> String? {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        for line in lines.prefix(12) {
+            guard line.count >= 3, line.count <= 48 else { continue }
+            let lower = line.lowercased()
+            if genericLead.contains(lower) { continue }
+            let letters = line.filter(\.isLetter).count
+            guard letters >= 3, Double(letters) / Double(line.count) > 0.6 else { continue }
+            if lower.contains("@") || lower.contains("http") || lower.hasPrefix("www") { continue }
+            return line
+        }
+        return nil
+    }
+
+    static func languages(of text: String) -> [String] {
+        var found: [String] = []
+        let scalars = text.unicodeScalars
+        if scalars.contains(where: { (0x3040...0x30FF).contains($0.value) || (0x4E00...0x9FFF).contains($0.value) }) { found.append("ja") }
+        if scalars.contains(where: { (0x0900...0x097F).contains($0.value) }) { found.append("hi") }
+        let lower = text.lowercased()
+        if lower.contains(" der ") && lower.contains(" und ") { found.append("de") }
+        if lower.contains(" el ") && lower.contains(" de ") { found.append("es") }
+        return found.isEmpty ? ["en"] : found
+    }
+}
