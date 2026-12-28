@@ -303,9 +303,32 @@ final class AppModel: ObservableObject {
         try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings.png"))
     }
 
+    func record(seconds: Double, fps: Double = 8) {
+        let dir = URL(fileURLWithPath: "/tmp/petal-snap/frames", isDirectory: true)
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var frame = 0
+        let total = Int(seconds * fps)
+        Timer.scheduledTimer(withTimeInterval: 1 / fps, repeats: true) { timer in
+            MainActor.assumeIsolated {
+                guard let window = NSApp.windows.first(where: { $0.isVisible && $0.title == "Petalfile" && $0.frame.width > 400 }),
+                      let view = window.contentView?.superview ?? window.contentView,
+                      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(String(format: "%05d.png", frame)))
+                frame += 1
+                if frame >= total {
+                    timer.invalidate()
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+    }
+
     func runTour() {
         let steps: [() -> Void] = [
-            { self.section = .sort },
+            { self.section = .sort; Task { await self.scan() } },
+            { self.sort() },
             { self.section = .browse },
             { self.section = .search; self.query = "flight to Tokyo"; self.runSearch() },
             { self.section = .cleanup; self.scanCleanup() },
