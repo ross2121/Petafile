@@ -756,6 +756,7 @@ final class CollectionTests: XCTestCase {
         XCTAssertEqual(names, ["a.pdf", "b.pdf", "c.pdf", "ideas.txt", "IMG_1.jpg"])
         let paris = try XCTUnwrap(trips.first { $0.title.lowercased().contains("paris") })
         XCTAssertEqual(Set(paris.docs.map { URL(fileURLWithPath: $0.path).lastPathComponent }), ["d.pdf", "e.pdf"])
+        XCTAssertEqual(paris.end.map(Namer.dateString), "2026-12-26")
 
         let plan = Collections.plan(tokyo, root: dir)
         XCTAssertEqual(plan.moves.count, 5)

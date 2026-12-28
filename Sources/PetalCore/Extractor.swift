@@ -146,6 +146,21 @@ public enum Extractor {
     static let isoDate = try! NSRegularExpression(pattern: #"\b((?:19|20)\d{2})[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])\b"#)
 
     static func date(in text: String) -> Date? {
+        let (ns, found) = dates(in: text)
+        for entry in found {
+            let start = max(0, entry.location - 24)
+            let before = ns.substring(with: NSRange(location: start, length: entry.location - start)).lowercased()
+            let trimmed = before.trimmingCharacters(in: CharacterSet(charactersIn: " :-\t\n"))
+            if dateLabels.contains(where: { trimmed.hasSuffix($0) }) { return entry.date }
+        }
+        return found.first?.date
+    }
+
+    public static func latestDate(in text: String) -> Date? {
+        dates(in: text).found.map(\.date).max()
+    }
+
+    static func dates(in text: String) -> (ns: NSString, found: [(location: Int, date: Date)]) {
         let sample = String(text.prefix(4000))
         let ns = sample as NSString
         let full = NSRange(location: 0, length: ns.length)
@@ -170,13 +185,7 @@ public enum Extractor {
             }
         }
         found.sort { $0.location < $1.location }
-        for entry in found {
-            let start = max(0, entry.location - 24)
-            let before = ns.substring(with: NSRange(location: start, length: entry.location - start)).lowercased()
-            let trimmed = before.trimmingCharacters(in: CharacterSet(charactersIn: " :-\t\n"))
-            if dateLabels.contains(where: { trimmed.hasSuffix($0) }) { return entry.date }
-        }
-        return found.first?.date
+        return (ns, found)
     }
 
     static let genericLead: Set<String> = [

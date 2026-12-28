@@ -57,7 +57,9 @@ public enum Collections {
             let best = counts.max { lhs, rhs in lhs.value != rhs.value ? lhs.value < rhs.value : (usable[members[0]].firstIndex(of: lhs.key) ?? 0) < (usable[members[0]].firstIndex(of: rhs.key) ?? 0) }!.key
             let anchorDocs = members.map { anchors[$0] }
             let dates = anchorDocs.map(\.effectiveDate)
-            let start = dates.min()!, end = dates.max()!
+            let stays = anchorDocs.filter { $0.paper == .booking }.compactMap { Extractor.latestDate(in: $0.snippet) }
+            let start = dates.min()!
+            let end = (dates + stays.filter { $0 >= start && $0 <= start.addingTimeInterval(60 * 86_400) }).max()!
             let span = end.timeIntervalSince(start)
             var attached: [IndexedDoc] = []
             for doc in docs where !anchorPaths.contains(doc.path) {

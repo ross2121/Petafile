@@ -45,6 +45,7 @@ public enum Namer {
 
     public static func sanitize(_ name: String) -> String {
         var cleaned = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        cleaned = cleaned.replacingOccurrences(of: #"(?<=\p{L}),(?=\p{L})"#, with: ", ", options: .regularExpression)
         cleaned = String(cleaned.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
         cleaned = cleaned.replacingOccurrences(of: "  ", with: " ").trimmingCharacters(in: CharacterSet(charactersIn: ". ").union(.whitespaces))
         return String(cleaned.prefix(120))
@@ -100,7 +101,8 @@ public enum Namer {
         }
         let date = facts.date ?? fileDate
         let body = parts.joined(separator: " ")
-        let full = style.dateAtStart ? "\(dateString(date)) \(body)" : "\(body) \(dateString(date))"
+        let namesPeriod = facts.date == nil && body.range(of: #"\b(19|20)\d{2}\b"#, options: .regularExpression) != nil
+        let full = namesPeriod ? body : style.dateAtStart ? "\(dateString(date)) \(body)" : "\(body) \(dateString(date))"
         let final = sanitize(full) + (ext.isEmpty ? "" : ".\(ext)")
 
         var why = "Read the text: "

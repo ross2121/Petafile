@@ -21,6 +21,18 @@ final class PetalCoreTests: XCTestCase {
         XCTAssertFalse(Namer.isUnclear("Nimbus Cloud Services Invoice 2026-10-02"))
     }
 
+    func testSanitizeSpacesWordCommasButKeepsAmounts() {
+        XCTAssertEqual(Namer.sanitize("Swiggy,Zomato Receipts ₹91,640.50"), "Swiggy, Zomato Receipts ₹91,640.50")
+    }
+
+    func testNoInventedDateWhenTitleNamesAYear() async {
+        let url = URL(fileURLWithPath: "/tmp/scan0002.pdf")
+        let text = "Government of India\nIncome Tax Department\nForm 16 Assessment Year 2026-27\nEmployee: A. Person\nGross salary: Rs 10,00,000"
+        let fileDate = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 28))!
+        let naming = await Namer.name(url: url, kind: .pdf, text: text, fileDate: fileDate, style: NamingStyle())
+        XCTAssertFalse(naming.name.contains("2026-12-28"), naming.name)
+    }
+
     func testExtraction() {
         let text = "Nimbus Cloud Services, Inc.\nInvoice\nBill to: Someone\nSubtotal $120.00\nTotal due $138.80\nDate: 2026-10-02"
         let facts = Extractor.extract(text)
