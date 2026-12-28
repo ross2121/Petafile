@@ -303,30 +303,47 @@ final class AppModel: ObservableObject {
         try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings.png"))
     }
 
-    func record(seconds: Double, fps: Double = 8) {
+    func recordTour(fps: Int = 6, secondsPerStep: Int = 6) {
         let dir = URL(fileURLWithPath: "/tmp/petal-snap/frames", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let steps = tourSteps
+        let perStep = fps * secondsPerStep
         var frame = 0
-        let total = Int(seconds * fps)
-        Timer.scheduledTimer(withTimeInterval: 1 / fps, repeats: true) { timer in
-            MainActor.assumeIsolated {
-                guard let window = NSApp.windows.first(where: { $0.isVisible && $0.title == "Petalfile" && $0.frame.width > 400 }),
-                      let view = window.contentView?.superview ?? window.contentView,
-                      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-                view.cacheDisplay(in: view.bounds, to: rep)
-                try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(String(format: "%05d.png", frame)))
-                frame += 1
-                if frame >= total {
-                    timer.invalidate()
-                    NSApp.terminate(nil)
+        let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Recording the tour")
+        let writer = DispatchQueue(label: "petal.record")
+        func capture() {
+            let step = frame / perStep
+            if frame % perStep == 0 {
+                guard step < steps.count else {
+                    writer.async {
+                        DispatchQueue.main.async {
+                            ProcessInfo.processInfo.endActivity(activity)
+                            NSApp.terminate(nil)
+                        }
+                    }
+                    return
                 }
+                steps[step]()
             }
+            if frame % perStep == perStep * 3 / 4 {
+                snapshotWindows(tag: "step\(step)")
+            }
+            if let window = NSApp.windows.first(where: { $0.isVisible && $0.title == "Petalfile" && $0.frame.width > 400 }),
+               let view = window.contentView?.superview ?? window.contentView,
+               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                let url = dir.appendingPathComponent(String(format: "%05d.png", frame))
+                frame += 1
+                writer.async { try? rep.representation(using: .png, properties: [:])?.write(to: url) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1 / Double(fps)) { capture() }
         }
+        capture()
     }
 
-    func runTour() {
-        let steps: [() -> Void] = [
+    var tourSteps: [() -> Void] {
+        [
             { self.section = .sort; Task { await self.scan() } },
             { self.sort() },
             { self.section = .browse },
@@ -338,7 +355,10 @@ final class AppModel: ObservableObject {
             { self.section = .sort; self.barPrefill = "move last month's receipts to Taxes"; self.showCommandBar = true },
             { self.showCommandBar = false; self.snapshotSettings() },
         ]
-        for (i, step) in steps.enumerated() {
+    }
+
+    func runTour() {
+        for (i, step) in tourSteps.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 6) { step() }
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 6 + 4.5) { self.snapshotWindows(tag: "step\(i)") }
         }

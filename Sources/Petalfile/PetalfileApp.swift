@@ -35,9 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if args.contains("--tour") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                AppModel.shared?.runTour()
                 if args.contains("--record") {
-                    AppModel.shared?.record(seconds: 64)
+                    AppModel.shared?.recordTour()
+                } else {
+                    AppModel.shared?.runTour()
                 }
             }
         }
